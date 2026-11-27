@@ -1,0 +1,58 @@
+name: Déployer Glouton sur GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  # permet de relancer le déploiement à la main depuis l'onglet Actions
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# un seul déploiement à la fois ; on ne coupe pas celui qui est en cours
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # `npm ci` exige un package-lock.json. S'il n'y en a pas dans le dépôt,
+      # on retombe sur `npm install`.
+      - name: Installer les dépendances
+        run: npm ci || npm install
+
+      - name: Vérifier les types
+        run: npx tsc --noEmit
+
+      - name: Lancer les tests
+        run: npx vitest run
+
+      - name: Construire
+        run: npx vite build
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,890 @@
+/* ==========================================================================
+   Glouton — thème « carnet de cuisine »
+   Crème + rouille, serif sur les titres, à plat, bordures fines.
+   Mobile-first : tout part de 360 px, les media queries montent.
+   ========================================================================== */
+
+:root {
+  --creme-page: #fffdf8;
+  --creme-carte: #f7f1e7;
+  --creme-creux: #efe7d9;
+  --bordure: #e6dccb;
+  --encre: #2b2118;
+  --encre-douce: #6d5e4d;
+  --encre-pale: #9a8a76;
+  --rouille: #a86a2a;
+  --rouille-clair: #c8913c;
+  --vert: #3f7a4a;
+  --vert-fond: #eef7ee;
+  --ambre: #8a6a12;
+  --ambre-fond: #fdf6e3;
+  --rouge: #b4452f;
+  --rouge-fond: #fdeeea;
+
+  --serif: Georgia, "Times New Roman", serif;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --r-sm: 5px;
+  --r-md: 10px;
+  --r-plein: 999px;
+
+  --ombre: 0 1px 3px rgba(43, 33, 24, 0.06);
+  --cible: 44px; /* cible tactile minimale */
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--creme-page);
+  color: var(--encre);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-text-size-adjust: 100%;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--serif);
+  font-weight: 600;
+  line-height: 1.25;
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.5rem;
+}
+h2 {
+  font-size: 1.2rem;
+}
+
+a {
+  color: var(--rouille);
+}
+
+/* ---------- structure ---------- */
+
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.entete {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--creme-page);
+  border-bottom: 1px solid var(--bordure);
+}
+
+.marque {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  padding: 4px 2px;
+  cursor: pointer;
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--encre);
+}
+
+.marque-logo {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.nav {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.nav button {
+  font: inherit;
+  font-size: 0.9rem;
+  min-height: var(--cible);
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--encre-douce);
+  cursor: pointer;
+}
+
+.nav button:hover {
+  border-color: var(--bordure);
+}
+
+.nav button.actif {
+  background: var(--creme-creux);
+  border-color: var(--bordure);
+  color: var(--encre);
+  font-weight: 600;
+}
+
+.contenu {
+  flex: 1;
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 16px 14px 40px;
+}
+
+.pied {
+  padding: 14px;
+  border-top: 1px solid var(--bordure);
+  color: var(--encre-pale);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+/* ---------- contrôles ---------- */
+
+button.bouton,
+a.bouton {
+  font: inherit;
+  font-size: 0.9rem;
+  min-height: var(--cible);
+  padding: 9px 16px;
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-sm);
+  background: #fff;
+  color: var(--encre);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+button.bouton:hover,
+a.bouton:hover {
+  border-color: var(--rouille-clair);
+}
+
+button.bouton.principal {
+  background: var(--rouille);
+  border-color: var(--rouille);
+  color: #fff;
+  font-weight: 600;
+}
+
+button.bouton.principal:hover {
+  background: #96601f;
+}
+
+button.bouton.danger {
+  color: var(--rouge);
+  border-color: #dd9a8a;
+}
+
+button.bouton.discret {
+  border-color: transparent;
+  background: transparent;
+  color: var(--encre-douce);
+  padding: 6px 10px;
+}
+
+button.bouton:disabled {
+  color: var(--encre-pale);
+  border-color: var(--bordure);
+  background: var(--creme-carte);
+  cursor: default;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: 1rem;
+  width: 100%;
+  min-height: var(--cible);
+  padding: 9px 11px;
+  color: var(--encre);
+  background: #fff;
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-sm);
+}
+
+textarea {
+  min-height: 88px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--rouille-clair);
+  outline-offset: 1px;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--encre-pale);
+}
+
+label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--encre-douce);
+  margin-bottom: 4px;
+}
+
+.champ {
+  margin-bottom: 14px;
+}
+
+/* ---------- carnet : recherche et filtres ---------- */
+
+.barre {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.barre .recherche {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.barre select {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 130px;
+}
+
+.barre .ajouter {
+  flex: 0 0 auto;
+}
+
+.section-titre {
+  font-size: 0.78rem;
+  font-family: var(--sans);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--encre-pale);
+  margin: 22px 0 10px;
+}
+
+/* ---------- carnets : grille et cartes ---------- */
+
+.grille {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.carte {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  padding: 13px 15px;
+  background: var(--creme-carte);
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-md);
+  box-shadow: var(--ombre);
+  cursor: pointer;
+}
+
+.carte:hover {
+  border-color: var(--rouille-clair);
+}
+
+.carte .titre {
+  font-family: var(--serif);
+  font-size: 1.05rem;
+  font-weight: 600;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.carte .etoile {
+  color: var(--rouille);
+}
+
+.carte .meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 0.8rem;
+  color: var(--encre-douce);
+}
+
+.carte .apercu {
+  font-size: 0.8rem;
+  color: var(--encre-pale);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: var(--r-plein);
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: var(--creme-creux);
+  border: 1px solid var(--bordure);
+  color: var(--encre-douce);
+}
+
+.badge.facile {
+  background: var(--vert-fond);
+  color: var(--vert);
+  border-color: #b6d8bd;
+}
+
+.badge.moyen {
+  background: var(--ambre-fond);
+  color: var(--ambre);
+  border-color: #dcc27a;
+}
+
+.badge.difficile {
+  background: var(--rouge-fond);
+  color: var(--rouge);
+  border-color: #dd9a8a;
+}
+
+.vide,
+.erreur {
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: var(--creme-carte);
+  border: 1px solid var(--bordure);
+  color: var(--encre-douce);
+  font-size: 0.9rem;
+}
+
+.erreur {
+  background: var(--rouge-fond);
+  border-color: #dd9a8a;
+  color: var(--rouge);
+}
+
+/* ---------- fiche recette ---------- */
+
+.fiche-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.fiche {
+  background: var(--creme-carte);
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-md);
+  padding: 18px 18px 22px;
+}
+
+.fiche > h1 {
+  margin-bottom: 6px;
+}
+
+.fiche .meta {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 0.85rem;
+  color: var(--encre-douce);
+  margin-bottom: 16px;
+}
+
+.fiche h3 {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--encre-pale);
+  margin: 20px 0 8px;
+}
+
+.fiche ul,
+.fiche ol {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.fiche li {
+  margin-bottom: 5px;
+}
+
+.fiche .tip {
+  background: var(--ambre-fond);
+  border: 1px solid #dcc27a;
+  border-radius: var(--r-sm);
+  padding: 10px 13px;
+  font-size: 0.92rem;
+}
+
+.portions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  color: var(--encre-douce);
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-sm);
+}
+
+.portions input {
+  width: 76px;
+  min-height: 38px;
+  padding: 5px 8px;
+}
+
+.pied-fiche {
+  margin-top: 18px;
+  font-size: 0.8rem;
+  color: var(--encre-pale);
+}
+
+/* ---------- formulaire ---------- */
+
+.formulaire {
+  background: var(--creme-carte);
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-md);
+  padding: 16px;
+}
+
+.formulaire h1 {
+  margin-bottom: 14px;
+}
+
+.ligne {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ligne > .champ {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.ing-ligne {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  align-items: center;
+}
+
+.ing-ligne .ing-nom {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ing-ligne .ing-qte {
+  flex: 0 0 84px;
+}
+
+.ing-ligne .ing-unite {
+  flex: 0 0 104px;
+}
+
+.etape-ligne {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  align-items: flex-start;
+}
+
+.etape-ligne .etape-num {
+  flex: 0 0 26px;
+  padding-top: 12px;
+  font-family: var(--serif);
+  font-weight: 600;
+  color: var(--encre-pale);
+  text-align: right;
+}
+
+.etape-ligne textarea {
+  flex: 1 1 auto;
+  min-height: 62px;
+}
+
+.etape-ligne .etape-boutons {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bouton-mini {
+  font: inherit;
+  font-size: 0.85rem;
+  width: 34px;
+  min-height: 30px;
+  padding: 2px;
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-sm);
+  background: #fff;
+  color: var(--encre-douce);
+  cursor: pointer;
+}
+
+.bouton-mini:disabled {
+  color: #ccc5ba;
+  cursor: default;
+}
+
+.form-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--bordure);
+}
+
+.case {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.9rem;
+  color: var(--encre);
+  cursor: pointer;
+  min-height: var(--cible);
+}
+
+.case input {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  flex: 0 0 auto;
+}
+
+/* ---------- mode cuisine ---------- */
+
+.cuisine {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--creme-page);
+  display: flex;
+  flex-direction: column;
+}
+
+.cuisine-entete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--bordure);
+}
+
+.cuisine-entete .titre {
+  font-family: var(--serif);
+  font-size: 1.05rem;
+  font-weight: 600;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cuisine-compteur {
+  font-size: 0.85rem;
+  color: var(--encre-douce);
+  white-space: nowrap;
+}
+
+.cuisine-corps {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 24px 20px;
+  overflow-y: auto;
+}
+
+.cuisine-etape {
+  font-family: var(--serif);
+  font-size: 1.7rem;
+  line-height: 1.4;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.cuisine-pied {
+  display: flex;
+  gap: 10px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--bordure);
+}
+
+.cuisine-pied .bouton {
+  flex: 1;
+  font-size: 1.05rem;
+  min-height: 54px;
+}
+
+.cuisine-ingredients {
+  border-top: 1px solid var(--bordure);
+  background: var(--creme-carte);
+  padding: 14px 16px 18px;
+  max-height: 42vh;
+  overflow-y: auto;
+}
+
+.cuisine-ingredients h3 {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--encre-pale);
+  margin: 0 0 8px;
+}
+
+.cuisine-ingredients li {
+  margin-bottom: 4px;
+  font-size: 0.95rem;
+}
+
+.cuisine-fin {
+  font-family: var(--serif);
+  font-size: 1.5rem;
+  text-align: center;
+}
+
+.cuisine-tips {
+  max-width: 760px;
+  margin: 20px auto 0;
+  padding: 12px 15px;
+  background: var(--ambre-fond);
+  border: 1px solid #dcc27a;
+  border-radius: var(--r-sm);
+  font-size: 0.95rem;
+}
+
+/* ---------- courses ---------- */
+
+.courses-choix {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  margin-bottom: 20px;
+}
+
+.courses-choix .case {
+  padding: 8px 12px;
+  background: var(--creme-carte);
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-sm);
+}
+
+.courses-liste {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.courses-liste li {
+  border-bottom: 1px solid var(--bordure);
+}
+
+.courses-liste .case {
+  padding: 10px 4px;
+  justify-content: flex-start;
+}
+
+.courses-liste .achete {
+  text-decoration: line-through;
+  color: var(--encre-pale);
+}
+
+.courses-liste .qte {
+  margin-left: auto;
+  color: var(--encre-douce);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+/* ---------- quoi ce soir ---------- */
+
+.soir-question {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  margin-bottom: 20px;
+  max-width: 460px;
+}
+
+.tirage {
+  background: var(--creme-carte);
+  border: 1px solid var(--bordure);
+  border-left: 4px solid var(--rouille);
+  border-radius: var(--r-md);
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  cursor: pointer;
+}
+
+.tirage:hover {
+  border-color: var(--rouille-clair);
+}
+
+.tirage .raison {
+  font-size: 0.85rem;
+  color: var(--encre-douce);
+  margin-top: 4px;
+}
+
+/* ---------- réglages ---------- */
+
+.reglages-bloc {
+  background: var(--creme-carte);
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-md);
+  padding: 16px;
+  margin-bottom: 14px;
+}
+
+.reglages-bloc p {
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+  color: var(--encre-douce);
+}
+
+.reglages-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---------- tablette et PC ---------- */
+
+@media (min-width: 620px) {
+  .grille {
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  }
+  .courses-choix {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+  .cuisine-etape {
+    font-size: 2rem;
+  }
+}
+
+@media (min-width: 900px) {
+  .cuisine-corps {
+    padding: 40px;
+  }
+  .cuisine-etape {
+    font-size: 2.4rem;
+  }
+}
+
+/* Sur téléphone, la nav principale reste atteignable au pouce : elle est collante
+   en haut, et les boutons font au moins 44 px de haut. */
+@media (max-width: 480px) {
+  .entete {
+    padding: 8px 10px;
+  }
+  .nav {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+  }
+  .nav button {
+    flex: 1;
+    padding: 8px 6px;
+    font-size: 0.82rem;
+  }
+  .contenu {
+    padding: 14px 10px 32px;
+  }
+  .cuisine-etape {
+    font-size: 1.45rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- impression : une fiche seule, lisible en noir sur blanc ---------- */
+
+@media print {
+  body {
+    background: #fff;
+    font-size: 12pt;
+  }
+  .entete,
+  .pied,
+  .fiche-actions,
+  .barre,
+  .nav,
+  .bouton,
+  .bouton-mini,
+  .cuisine {
+    display: none !important;
+  }
+  .contenu {
+    max-width: none;
+    padding: 0;
+  }
+  .fiche {
+    border: none;
+    background: #fff;
+    padding: 0;
+  }
+  .fiche .tip {
+    background: #fff;
+    border: 1px solid #999;
+  }
+  .portions {
+    border: none;
+    padding: 0;
+    background: #fff;
+  }
+  .portions input {
+    display: none;
+  }
+  a {
+    color: #000;
+    text-decoration: none;
+  }
+}

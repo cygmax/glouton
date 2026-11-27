@@ -1,0 +1,10 @@
+ on:
+   push:
+    branches: [main, master]
+       
+      - uses: actions/setup-node@v4
+         with:
+           node-version: 22
+
+      - name: Installer les dépendances
+        run: npm ci || npm install
