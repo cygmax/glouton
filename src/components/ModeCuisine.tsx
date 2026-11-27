@@ -4,7 +4,6 @@ import { formaterQuantite } from "../lib/format.ts";
 
 type Props = {
   recette: Recette;
-  onQuitter: () => void;
 };
 
 /**
@@ -12,13 +11,23 @@ type Props = {
  * L'écran reste allumé si le navigateur l'autorise (Wake Lock), sinon on
  * continue sans rien dire : l'absence de la fonctionnalité ne doit pas gêner.
  */
-export function ModeCuisine({ recette, onQuitter }: Props) {
+export function ModeCuisine({ recette }: Props) {
   const [index, setIndex] = useState(0);
   const [montrerIngredients, setMontrerIngredients] = useState(false);
   const verrou = useRef<WakeLockSentinel | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   const etapes = recette.etapes.length > 0 ? recette.etapes : ["(aucune étape renseignée)"];
   const derniere = index >= etapes.length - 1;
+  const lienRetour = `#/recette/${recette.id}`;
+
+  // Gestion du focus : on entre dans le dialog, et on rend le focus à
+  // l'élément qui l'avait avant (le bouton « Mode cuisine » de la fiche).
+  useEffect(() => {
+    const precedent = document.activeElement as HTMLElement | null;
+    dialogRef.current?.focus();
+    return () => precedent?.focus();
+  }, []);
 
   // Empêche l'écran de s'éteindre pendant qu'on cuisine, avec repli silencieux
   // (API absente, contexte non sécurisé, ou permission refusée).
@@ -60,18 +69,53 @@ export function ModeCuisine({ recette, onQuitter }: Props) {
     function surTouche(e: KeyboardEvent) {
       if (e.key === "ArrowRight") setIndex((i) => Math.min(etapes.length - 1, i + 1));
       if (e.key === "ArrowLeft") setIndex((i) => Math.max(0, i - 1));
-      if (e.key === "Escape") onQuitter();
+      if (e.key === "Escape") location.hash = lienRetour;
     }
     window.addEventListener("keydown", surTouche);
     return () => window.removeEventListener("keydown", surTouche);
-  }, [etapes.length, onQuitter]);
+  }, [etapes.length, lienRetour]);
+
+  // Swipe tactile : gauche = étape suivante, droite = étape précédente.
+  useEffect(() => {
+    const el = dialogRef.current;
+    if (!el) return;
+    let x0 = 0;
+    let y0 = 0;
+    function debut(e: TouchEvent) {
+      const t = e.changedTouches[0];
+      x0 = t.clientX;
+      y0 = t.clientY;
+    }
+    function fin(e: TouchEvent) {
+      const t = e.changedTouches[0];
+      const dx = t.clientX - x0;
+      const dy = t.clientY - y0;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+        if (dx < 0) setIndex((i) => Math.min(etapes.length - 1, i + 1));
+        else setIndex((i) => Math.max(0, i - 1));
+      }
+    }
+    el.addEventListener("touchstart", debut, { passive: true });
+    el.addEventListener("touchend", fin, { passive: true });
+    return () => {
+      el.removeEventListener("touchstart", debut);
+      el.removeEventListener("touchend", fin);
+    };
+  }, [etapes.length]);
 
   return (
-    <div className="cuisine" role="dialog" aria-modal="true" aria-label="Mode cuisine">
+    <div
+      className="cuisine"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Mode cuisine"
+      ref={dialogRef}
+      tabIndex={-1}
+    >
       <div className="cuisine-entete">
-        <button className="bouton" onClick={onQuitter}>
+        <a className="bouton" href={lienRetour}>
           ← Quitter
-        </button>
+        </a>
         <span className="titre">{recette.titre}</span>
         <span className="cuisine-compteur">
           étape {index + 1} / {etapes.length}
@@ -115,9 +159,9 @@ export function ModeCuisine({ recette, onQuitter }: Props) {
           {montrerIngredients ? "Masquer" : "Ingrédients"}
         </button>
         {derniere ? (
-          <button className="bouton principal" onClick={onQuitter}>
+          <a className="bouton principal" href={lienRetour}>
             Terminé
-          </button>
+          </a>
         ) : (
           <button className="bouton principal" onClick={() => setIndex((i) => i + 1)}>
             Suivant →

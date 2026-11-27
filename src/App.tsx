@@ -12,37 +12,80 @@ import { Reglages } from "./components/Reglages.tsx";
 
 export type Vue = "carnet" | "fiche" | "formulaire" | "cuisine" | "courses" | "soir" | "reglages";
 
+type Route = { vue: Vue; id: string | null };
+
+/**
+ * Découpe le hash en route : `#/recette/<id>`, `#/cuisine/<id>`, `#/modifier/<id>`,
+ * `#/nouveau`, `#/courses`, `#/soir`, `#/reglages`. Vide ou inconnu → carnet.
+ */
+function lireHash(): Route {
+  const parties = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const [page, id] = parties;
+  switch (page) {
+    case "recette":
+      return { vue: "fiche", id: id ?? null };
+    case "nouveau":
+      return { vue: "formulaire", id: null };
+    case "modifier":
+      return { vue: "formulaire", id: id ?? null };
+    case "cuisine":
+      return { vue: "cuisine", id: id ?? null };
+    case "courses":
+      return { vue: "courses", id: null };
+    case "soir":
+      return { vue: "soir", id: null };
+    case "reglages":
+      return { vue: "reglages", id: null };
+    default:
+      return { vue: "carnet", id: null };
+  }
+}
+
+/** Petit logo inline : aucune requête externe, fonctionne aussi dans le fichier unique. */
+function Logo() {
+  return (
+    <svg className="marque-logo" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true">
+      <circle cx="32" cy="32" r="29.5" fill="#a86a2a" />
+      <circle cx="32" cy="32" r="22.5" fill="#f7f1e7" />
+      <path
+        d="M11.5 32c0-4.1 3.6-7.2 8.2-7.2h24.6c4.6 0 8.2 3.1 8.2 7.2s-3.6 7.2-8.2 7.2H19.7c-4.6 0-8.2-3.1-8.2-7.2z"
+        fill="#2b2118"
+      />
+      <circle cx="23.8" cy="32" r="3.8" fill="#fffdf8" />
+      <circle cx="40.2" cy="32" r="3.8" fill="#fffdf8" />
+      <circle cx="24.7" cy="32.6" r="1.85" fill="#2b2118" />
+      <circle cx="39.3" cy="32.6" r="1.85" fill="#2b2118" />
+    </svg>
+  );
+}
+
 export function App() {
   const depot: Depot = useMemo(() => creerDepotLocalStorage(), []);
   const [recettes, setRecettes] = useState<Recette[]>(() => depot.lister());
-  const [vue, setVue] = useState<Vue>("carnet");
-  const [idActif, setIdActif] = useState<string | null>(null);
+  const [route, setRoute] = useState<Route>(() => lireHash());
   const [recetteEdition, setRecetteEdition] = useState<Recette | null>(null);
+
+  const { vue, id: idActif } = route;
+
+  // La route vient du hash : bouton retour du navigateur, liens profonds et
+  // rechargement directement sur une fiche fonctionnent ainsi.
+  useEffect(() => {
+    function surveiller() {
+      const r = lireHash();
+      setRoute(r);
+      setRecetteEdition(r.vue === "formulaire" && r.id ? depot.obtenir(r.id) ?? null : null);
+    }
+    surveiller();
+    window.addEventListener("hashchange", surveiller);
+    return () => window.removeEventListener("hashchange", surveiller);
+  }, [depot]);
 
   function rafraichir() {
     setRecettes(depot.lister());
   }
 
-  function ouvrirFiche(id: string) {
-    setIdActif(id);
-    setVue("fiche");
-  }
-
-  function lancerCuisine(id: string) {
-    setIdActif(id);
-    setVue("cuisine");
-  }
-
-  function nouveau() {
-    setRecetteEdition(null);
-    setVue("formulaire");
-  }
-
-  function editer(id: string) {
-    const r = depot.obtenir(id);
-    if (!r) return;
-    setRecetteEdition(r);
-    setVue("formulaire");
+  function naviguer(h: string) {
+    location.hash = h;
   }
 
   function enregistrer(recette: Recette) {
@@ -52,18 +95,25 @@ export function App() {
       depot.creer(recette);
     }
     rafraichir();
-    ouvrirFiche(recette.id);
+    naviguer(`#/recette/${recette.id}`);
   }
 
   function supprimer(id: string) {
     depot.supprimer(id);
     rafraichir();
-    setVue("carnet");
+    naviguer("#/");
   }
 
   const recetteActive = idActif ? recettes.find((r) => r.id === idActif) ?? null : null;
 
-  // Titre d'onglet + navigation retour simple via le hash.
+  // Garde-fou : une fiche/mode cuisine vers une recette supprimée renvoie au carnet.
+  useEffect(() => {
+    if ((vue === "fiche" || vue === "cuisine") && idActif && !recetteActive) {
+      location.hash = "#/";
+    }
+  }, [vue, idActif, recetteActive]);
+
+  // Titre d'onglet.
   useEffect(() => {
     document.title = recetteActive && vue !== "carnet" ? `${recetteActive.titre} — Glouton` : "Glouton";
   }, [recetteActive, vue]);
@@ -71,42 +121,32 @@ export function App() {
   return (
     <div className="app">
       <header className="entete">
-        <img className="marque-logo" src="./glouton.svg" alt="" width="24" height="24" />
-        <button className="marque" onClick={() => setVue("carnet")} title="Retour au carnet">
+        <a className="marque" href="#/" title="Retour au carnet">
+          <Logo />
           <span className="marque-titre">Glouton</span>
-        </button>
+        </a>
         <nav className="nav" aria-label="Navigation principale">
-          <button className={vue === "carnet" ? "actif" : ""} onClick={() => setVue("carnet")}>
+          <a className={vue === "carnet" ? "actif" : ""} href="#/">
             Carnet
-          </button>
-          <button className={vue === "soir" ? "actif" : ""} onClick={() => setVue("soir")}>
+          </a>
+          <a className={vue === "soir" ? "actif" : ""} href="#/soir">
             Ce soir ?
-          </button>
-          <button className={vue === "courses" ? "actif" : ""} onClick={() => setVue("courses")}>
+          </a>
+          <a className={vue === "courses" ? "actif" : ""} href="#/courses">
             Courses
-          </button>
-          <button className={vue === "reglages" ? "actif" : ""} onClick={() => setVue("reglages")}>
+          </a>
+          <a className={vue === "reglages" ? "actif" : ""} href="#/reglages">
             Réglages
-          </button>
+          </a>
         </nav>
       </header>
 
       <main className="contenu">
-        {vue === "carnet" && (
-          <Carnet
-            recettes={recettes}
-            onOuvrir={ouvrirFiche}
-            onNouveau={nouveau}
-            onCuisiner={lancerCuisine}
-          />
-        )}
+        {vue === "carnet" && <Carnet recettes={recettes} />}
 
         {vue === "fiche" && recetteActive && (
           <FicheRecette
             recette={recetteActive}
-            onRetour={() => setVue("carnet")}
-            onEditer={() => editer(recetteActive.id)}
-            onCuisiner={() => lancerCuisine(recetteActive.id)}
             onSupprimer={() => supprimer(recetteActive.id)}
             onMaj={(r) => {
               depot.modifier(r);
@@ -119,17 +159,17 @@ export function App() {
           <FormulaireRecette
             recetteInitiale={recetteEdition}
             onEnregistrer={enregistrer}
-            onAnnuler={() => (recetteEdition ? ouvrirFiche(recetteEdition.id) : setVue("carnet"))}
+            onAnnuler={() =>
+              recetteEdition ? naviguer(`#/recette/${recetteEdition.id}`) : naviguer("#/")
+            }
           />
         )}
 
-        {vue === "cuisine" && recetteActive && (
-          <ModeCuisine recette={recetteActive} onQuitter={() => ouvrirFiche(recetteActive.id)} />
-        )}
+        {vue === "cuisine" && recetteActive && <ModeCuisine recette={recetteActive} />}
 
-        {vue === "courses" && <ListeCourses recettes={recettes} onOuvrir={ouvrirFiche} />}
+        {vue === "courses" && <ListeCourses recettes={recettes} />}
 
-        {vue === "soir" && <QuoiCeSoir recettes={recettes} onOuvrir={ouvrirFiche} />}
+        {vue === "soir" && <QuoiCeSoir recettes={recettes} />}
 
         {vue === "reglages" && (
           <Reglages

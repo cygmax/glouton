@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { Recette } from "../types.ts";
 import { CATEGORIES, DIFFICULTES, labelCategorie } from "../types.ts";
 import { correspondRecherche } from "../lib/recherche.ts";
-import { formaterDuree, formaterQuantite } from "../lib/format.ts";
+import { dureeTotale, formaterDuree } from "../lib/format.ts";
 
 export type Tri =
   | "recentes"
@@ -20,10 +20,6 @@ const TRIS: { value: Tri; label: string }[] = [
   { value: "anciennes", label: "À refaire en premier" },
   { value: "alpha", label: "Ordre alphabétique" },
 ];
-
-function dureeTotale(r: Recette): number {
-  return r.duree_preparation + r.duree_cuisson + r.temps_repos;
-}
 
 function dateMs(iso: string | null): number {
   if (!iso) return 0;
@@ -52,12 +48,9 @@ function trier(recettes: Recette[], tri: Tri): Recette[] {
 
 type Props = {
   recettes: Recette[];
-  onOuvrir: (id: string) => void;
-  onNouveau: () => void;
-  onCuisiner: (id: string) => void;
 };
 
-export function Carnet({ recettes, onOuvrir, onNouveau, onCuisiner }: Props) {
+export function Carnet({ recettes }: Props) {
   const [requete, setRequete] = useState("");
   const [categorie, setCategorie] = useState("");
   const [difficulte, setDifficulte] = useState("");
@@ -122,9 +115,9 @@ export function Carnet({ recettes, onOuvrir, onNouveau, onCuisiner }: Props) {
             </option>
           ))}
         </select>
-        <button className="bouton principal ajouter" onClick={onNouveau}>
+        <a className="bouton principal ajouter" href="#/nouveau">
           + Ajouter une recette
-        </button>
+        </a>
       </div>
 
       {favoris.length > 0 && !filtresActifs && (
@@ -132,12 +125,7 @@ export function Carnet({ recettes, onOuvrir, onNouveau, onCuisiner }: Props) {
           <h2 className="section-titre">★ Les incontournables</h2>
           <div className="grille">
             {favoris.map((r) => (
-              <CarteRecette
-                key={r.id}
-                recette={r}
-                onOuvrir={onOuvrir}
-                onCuisiner={onCuisiner}
-              />
+              <CarteRecette key={r.id} recette={r} />
             ))}
           </div>
         </>
@@ -156,7 +144,7 @@ export function Carnet({ recettes, onOuvrir, onNouveau, onCuisiner }: Props) {
       ) : (
         <div className="grille">
           {filtres.map((r) => (
-            <CarteRecette key={r.id} recette={r} onOuvrir={onOuvrir} onCuisiner={onCuisiner} />
+            <CarteRecette key={r.id} recette={r} />
           ))}
         </div>
       )}
@@ -164,40 +152,23 @@ export function Carnet({ recettes, onOuvrir, onNouveau, onCuisiner }: Props) {
   );
 }
 
-function CarteRecette({
-  recette,
-  onOuvrir,
-  onCuisiner,
-}: {
-  recette: Recette;
-  onOuvrir: (id: string) => void;
-  onCuisiner: (id: string) => void;
-}) {
+function CarteRecette({ recette }: { recette: Recette }) {
   const apercu = recette.ingredients
     .slice(0, 3)
     .map((i) => i.nom)
     .join(" · ");
 
   return (
-    <div
-      className="carte"
-      role="button"
-      tabIndex={0}
-      onClick={() => onOuvrir(recette.id)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onOuvrir(recette.id);
-        }
-      }}
-    >
+    <article className="carte">
       <div className="titre">
         {recette.favori && (
-          <span className="etoile" aria-label="Favori">
+          <span className="etoile" aria-hidden="true">
             ★
           </span>
         )}
-        <span>{recette.titre}</span>
+        <a className="carte-lien" href={`#/recette/${recette.id}`}>
+          {recette.titre}
+        </a>
       </div>
       <div className="meta">
         <span className={`badge ${recette.difficulte}`}>{recette.difficulte}</span>
@@ -208,19 +179,10 @@ function CarteRecette({
       </div>
       {apercu && <div className="apercu">{apercu}</div>}
       <div className="meta">
-        <button
-          className="bouton discret"
-          onClick={(e) => {
-            e.stopPropagation();
-            onCuisiner(recette.id);
-          }}
-        >
+        <a className="bouton discret" href={`#/cuisine/${recette.id}`}>
           👨‍🍳 Cuisiner
-        </button>
+        </a>
       </div>
-    </div>
+    </article>
   );
 }
-
-/** Exporté pour les tests de la mise à l'échelle et l'affichage. */
-export { formaterQuantite };

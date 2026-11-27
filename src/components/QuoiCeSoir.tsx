@@ -4,12 +4,11 @@ import { proposer } from "../lib/tirages.ts";
 
 type Props = {
   recettes: Recette[];
-  onOuvrir: (id: string) => void;
 };
 
 const CHOIX_RAPIDES = [15, 30, 45, 60, 120];
 
-export function QuoiCeSoir({ recettes, onOuvrir }: Props) {
+export function QuoiCeSoir({ recettes }: Props) {
   const [minutes, setMinutes] = useState("45");
   const [tirages, setTirages] = useState<ReturnType<typeof proposer> | null>(null);
   const [message, setMessage] = useState("");
@@ -77,25 +76,19 @@ export function QuoiCeSoir({ recettes, onOuvrir }: Props) {
       )}
 
       {tirages?.map((t) => (
-        <div
-          className="tirage"
-          key={t.recette.id}
-          role="button"
-          tabIndex={0}
-          onClick={() => onOuvrir(t.recette.id)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              onOuvrir(t.recette.id);
-            }
-          }}
-        >
+        <article className="tirage" key={t.recette.id}>
           <div className="titre">
-            {t.recette.favori && <span className="etoile" aria-hidden="true">★ </span>}
-            {t.recette.titre}
+            {t.recette.favori && (
+              <span className="etoile" aria-hidden="true">
+                ★{" "}
+              </span>
+            )}
+            <a className="tirage-lien" href={`#/recette/${t.recette.id}`}>
+              {t.recette.titre}
+            </a>
           </div>
           <div className="raison">{t.raison}</div>
-        </div>
+        </article>
       ))}
     </>
   );

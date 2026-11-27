@@ -1,14 +1,35 @@
 import { useState } from "react";
 import type { Recette } from "../types.ts";
 import { labelCategorie } from "../types.ts";
-import { formaterDuree, formaterQuantite } from "../lib/format.ts";
+import { dureeTotale, formaterDuree, formaterQuantite } from "../lib/format.ts";
 import { miseEchelle } from "../lib/portions.ts";
+
+const CLE_PORTIONS = "glouton.portions.v1";
+
+/** Dernier nombre de portions choisi par recette, persisté (clé = id recette). */
+function lirePortions(): Record<string, number> {
+  try {
+    const brut = localStorage.getItem(CLE_PORTIONS);
+    if (!brut) return {};
+    const data = JSON.parse(brut);
+    return data && typeof data === "object" && !Array.isArray(data)
+      ? (data as Record<string, number>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function ecrirePortions(m: Record<string, number>): void {
+  try {
+    localStorage.setItem(CLE_PORTIONS, JSON.stringify(m));
+  } catch {
+    // quota plein : le réglage de portions ne survivra juste pas au rechargement
+  }
+}
 
 type Props = {
   recette: Recette;
-  onRetour: () => void;
-  onEditer: () => void;
-  onCuisiner: () => void;
   onSupprimer: () => void;
   onMaj: (recette: Recette) => void;
 };
@@ -24,40 +45,45 @@ function formaterDate(iso: string | null): string {
   });
 }
 
-export function FicheRecette({
-  recette,
-  onRetour,
-  onEditer,
-  onCuisiner,
-  onSupprimer,
-  onMaj,
-}: Props) {
-  const [portions, setPortions] = useState(recette.portions || 1);
+export function FicheRecette({ recette, onSupprimer, onMaj }: Props) {
+  const [portions, setPortions] = useState(() => {
+    const memorisee = lirePortions()[recette.id];
+    if (memorisee && memorisee > 0) return Math.min(100, Math.floor(memorisee));
+    return recette.portions || 1;
+  });
   const [confirmation, setConfirmation] = useState(false);
 
-  const total = recette.duree_preparation + recette.duree_cuisson + recette.temps_repos;
+  const total = dureeTotale(recette);
+
+  function changerPortions(v: number) {
+    setPortions(v);
+    const m = lirePortions();
+    m[recette.id] = v;
+    ecrirePortions(m);
+  }
 
   function marquerFaite() {
+    const maintenant = new Date().toISOString();
     onMaj({
       ...recette,
       essais: recette.essais + 1,
-      derniere_fois: new Date().toISOString(),
-      modifie_le: new Date().toISOString(),
+      derniere_fois: maintenant,
+      modifie_le: maintenant,
     });
   }
 
   return (
     <>
       <div className="fiche-actions">
-        <button className="bouton" onClick={onRetour}>
+        <a className="bouton" href="#/">
           ← Le carnet
-        </button>
-        <button className="bouton" onClick={onCuisiner}>
+        </a>
+        <a className="bouton" href={`#/cuisine/${recette.id}`}>
           👨‍🍳 Mode cuisine
-        </button>
-        <button className="bouton" onClick={onEditer}>
+        </a>
+        <a className="bouton" href={`#/modifier/${recette.id}`}>
           Modifier
-        </button>
+        </a>
         <button className="bouton" onClick={() => window.print()}>
           Imprimer
         </button>
@@ -105,7 +131,7 @@ export function FicheRecette({
             value={portions}
             onChange={(e) => {
               const v = Number(e.target.value);
-              setPortions(Number.isFinite(v) && v > 0 ? Math.min(100, Math.floor(v)) : 1);
+              changerPortions(Number.isFinite(v) && v > 0 ? Math.min(100, Math.floor(v)) : 1);
             }}
           />
           <span>

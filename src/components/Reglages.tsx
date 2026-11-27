@@ -10,6 +10,7 @@ type Props = {
 export function Reglages({ recettes, onRemplacerTout }: Props) {
   const [message, setMessage] = useState("");
   const [erreur, setErreur] = useState("");
+  const [confirmerImport, setConfirmerImport] = useState(false);
   const fichier = useRef<HTMLInputElement>(null);
 
   function telecharger() {
@@ -35,6 +36,7 @@ export function Reglages({ recettes, onRemplacerTout }: Props) {
   async function chargerFichier(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     e.target.value = "";
+    setConfirmerImport(false);
     if (!f) return;
     try {
       const texte = await f.text();
@@ -72,9 +74,20 @@ export function Reglages({ recettes, onRemplacerTout }: Props) {
           remplace tout le carnet actuel.
         </p>
         <div className="reglages-actions">
-          <button className="bouton" onClick={choisirFichier}>
-            Choisir un fichier…
-          </button>
+          {confirmerImport ? (
+            <>
+              <button className="bouton danger" onClick={choisirFichier}>
+                Confirmer l'import — remplace les {recettes.length} recette(s) actuelles
+              </button>
+              <button className="bouton discret" onClick={() => setConfirmerImport(false)}>
+                Annuler
+              </button>
+            </>
+          ) : (
+            <button className="bouton" onClick={() => setConfirmerImport(true)}>
+              Choisir un fichier…
+            </button>
+          )}
           <input
             ref={fichier}
             type="file"

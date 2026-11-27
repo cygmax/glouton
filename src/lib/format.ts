@@ -1,3 +1,10 @@
+import type { Recette } from "../types.ts";
+
+/** Durée totale d'une recette en minutes (préparation + cuisson + repos). */
+export function dureeTotale(r: Recette): number {
+  return r.duree_preparation + r.duree_cuisson + r.temps_repos;
+}
+
 /**
  * Formate une durée exprimée en minutes en une chaîne lisible :
  *  0   -> "—"

@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-file/
 dist-single/
 *.local
 .DS_Store
@@ -11,3 +12,7 @@ deno.lock
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Docs
+AGENTS.md 
+TODO

@@ -1,13 +1,10 @@
 import type { Recette } from "../types.ts";
+import { dureeTotale } from "./format.ts";
 
 export type Tirage = {
   recette: Recette;
   raison: string;
 };
-
-function dureeTotale(r: Recette): number {
-  return r.duree_preparation + r.duree_cuisson + r.temps_repos;
-}
 
 function moisDepuis(iso: string | null): number | null {
   if (!iso) return null;

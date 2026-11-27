@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Ingredient, Recette } from "../types.ts";
 import { agregerCourses } from "../lib/courses.ts";
+import { miseEchelle } from "../lib/portions.ts";
 
 const CLE_COCHES = "glouton.courses.coches.v1";
 const CLE_CHOISIES = "glouton.courses.choisies.v1";
@@ -26,12 +27,12 @@ function ecrireEnsemble(cle: string, valeurs: Set<string>): void {
 
 type Props = {
   recettes: Recette[];
-  onOuvrir: (id: string) => void;
 };
 
-export function ListeCourses({ recettes, onOuvrir }: Props) {
+export function ListeCourses({ recettes }: Props) {
   const [choisies, setChoisies] = useState<Set<string>>(() => lireEnsemble(CLE_CHOISIES));
   const [coches, setCoches] = useState<Set<string>>(() => lireEnsemble(CLE_COCHES));
+  const [portionsParRecette, setPortionsParRecette] = useState<Record<string, number>>({});
   const [retour, setRetour] = useState("");
 
   useEffect(() => ecrireEnsemble(CLE_CHOISIES, choisies), [choisies]);
@@ -41,16 +42,51 @@ export function ListeCourses({ recettes, onOuvrir }: Props) {
     const ingredients: Ingredient[] = [];
     for (const r of recettes) {
       if (!choisies.has(r.id)) continue;
-      ingredients.push(...r.ingredients);
+      const p = portionsParRecette[r.id] ?? r.portions;
+      for (const ing of r.ingredients) {
+        // Quantités mises à l'échelle selon les portions demandées pour cette recette.
+        ingredients.push({ ...ing, quantite: miseEchelle(ing.quantite, r.portions, p) });
+      }
     }
     return agregerCourses(ingredients).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
-  }, [recettes, choisies]);
+  }, [recettes, choisies, portionsParRecette]);
+
+  // Nettoie les références orphelines : une recette supprimée du carnet ne doit
+  // plus rester choisie ici, ni ses lignes cochées, ni ses portions réglées.
+  const idsValides = useMemo(() => new Set(recettes.map((r) => r.id)), [recettes]);
+  useEffect(() => {
+    setChoisies((s) => {
+      const nettoye = new Set([...s].filter((id) => idsValides.has(id)));
+      return nettoye.size === s.size ? s : nettoye;
+    });
+    setPortionsParRecette((m) => {
+      let change = false;
+      const nettoye: Record<string, number> = {};
+      for (const [k, v] of Object.entries(m)) {
+        if (idsValides.has(k)) nettoye[k] = v;
+        else change = true;
+      }
+      return change ? nettoye : m;
+    });
+  }, [idsValides]);
+
+  const clesValides = useMemo(() => new Set(lignes.map((l) => l.cle)), [lignes]);
+  useEffect(() => {
+    setCoches((s) => {
+      const nettoye = new Set([...s].filter((c) => clesValides.has(c)));
+      return nettoye.size === s.size ? s : nettoye;
+    });
+  }, [clesValides]);
 
   function basculer(ensemble: Set<string>, id: string): Set<string> {
     const copie = new Set(ensemble);
     if (copie.has(id)) copie.delete(id);
     else copie.add(id);
     return copie;
+  }
+
+  function changerPortions(id: string, valeur: number) {
+    setPortionsParRecette((m) => ({ ...m, [id]: valeur }));
   }
 
   async function copier() {
@@ -74,32 +110,42 @@ export function ListeCourses({ recettes, onOuvrir }: Props) {
     <>
       <h1>Liste de courses</h1>
       <p className="vide" style={{ marginBottom: 16 }}>
-        Coche les recettes à cuisiner : les ingrédients s'additionnent, les doublons
-        sont regroupés.
+        Coche les recettes à cuisiner et règle les portions : les ingrédients
+        s'additionnent (à la bonne échelle), les doublons sont regroupés.
       </p>
 
       <h2 className="section-titre">Recettes à cuisiner — {choisies.size} choisie(s)</h2>
       <div className="courses-choix">
         {recettes.map((r) => (
-          <label className="case" key={r.id}>
+          <div className="courses-choix-item" key={r.id}>
+            <label className="case">
+              <input
+                type="checkbox"
+                checked={choisies.has(r.id)}
+                onChange={() => setChoisies((s) => basculer(s, r.id))}
+              />
+              <span>{r.titre}</span>
+            </label>
             <input
-              type="checkbox"
-              checked={choisies.has(r.id)}
-              onChange={() => setChoisies((s) => basculer(s, r.id))}
-            />
-            <span>{r.titre}</span>
-            <button
-              type="button"
-              className="bouton discret"
-              style={{ marginLeft: "auto" }}
-              onClick={(e) => {
-                e.preventDefault();
-                onOuvrir(r.id);
+              type="number"
+              min={1}
+              max={100}
+              className="portions-courses"
+              value={portionsParRecette[r.id] ?? r.portions}
+              aria-label={`Portions pour ${r.titre}`}
+              title="Portions"
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                changerPortions(
+                  r.id,
+                  Number.isFinite(v) && v > 0 ? Math.min(100, Math.floor(v)) : 1,
+                );
               }}
-            >
+            />
+            <a className="bouton discret" href={`#/recette/${r.id}`}>
               voir
-            </button>
-          </label>
+            </a>
+          </div>
         ))}
       </div>
 

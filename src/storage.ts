@@ -1,4 +1,5 @@
-import type { Recette } from "./types.ts";
+import type { Categorie, Difficulte, Ingredient, Recette } from "./types.ts";
+import { CATEGORIES, DIFFICULTES } from "./types.ts";
 import { recettesDemo } from "./data/demo.ts";
 
 const CLE = "glouton.recettes.v1";
@@ -13,8 +14,12 @@ export interface Depot {
   remplacerTout(recettes: Recette[]): void;
 }
 
-function nouvelId(): string {
-  // crypto.randomUUID existe dans tous les navigateurs cibles ; repli sinon.
+/**
+ * Identifiant d'une nouvelle recette. `crypto.randomUUID` n'existe que dans un
+ * contexte sécurisé (https ou localhost) : on prévoit le repli, sinon l'app se
+ * tait au moment d'enregistrer.
+ */
+export function nouvelId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
   }
@@ -25,17 +30,21 @@ export function nouvelIdIngredient(): string {
   return `i-${Math.floor(Math.random() * 1e9).toString(36)}`;
 }
 
-/** Lit le JSON stocké ; sur toute anomalie, repart proprement. */
-function lireBrut(): Recette[] | null {
+/**
+ * Lit le JSON stocké en distinguant trois cas : « absent » (premier lancement),
+ * « corrompu » (clé présente mais illisible) et « ok ». Ne jamais confondre
+ * absent et corrompu : une valeur corrompue ne doit pas être écrasée.
+ */
+function lireBrut(): { statut: "absent" | "corrompu" | "ok"; recettes: Recette[] } {
+  const brut = localStorage.getItem(CLE);
+  if (brut === null) return { statut: "absent", recettes: [] };
   try {
-    const brut = localStorage.getItem(CLE);
-    if (!brut) return null;
     const data = JSON.parse(brut);
-    if (!Array.isArray(data)) return null;
-    return data as Recette[];
+    if (Array.isArray(data)) return { statut: "ok", recettes: data as Recette[] };
   } catch {
-    return null;
+    // JSON illisible
   }
+  return { statut: "corrompu", recettes: [] };
 }
 
 function ecrire(recettes: Recette[]): void {
@@ -53,11 +62,18 @@ export function creerDepotLocalStorage(): Depot {
   function charger(): Recette[] {
     if (cache) return cache;
     const lu = lireBrut();
-    if (lu && lu.length > 0) {
-      cache = lu;
-    } else {
+    if (lu.statut === "absent") {
+      // Premier lancement : semer les recettes de démo.
       cache = recettesDemo.map((r) => ({ ...r }));
       ecrire(cache);
+    } else if (lu.statut === "corrompu") {
+      // On n'écrase jamais une valeur illisible (elle reste récupérable à la
+      // main dans le localStorage) : le carnet apparaît vide, et l'import JSON
+      // permet de restaurer une sauvegarde.
+      cache = [];
+    } else {
+      // Liste valide, même vide : un carnet volontairement vidé reste vide.
+      cache = lu.recettes;
     }
     return cache;
   }
@@ -104,27 +120,124 @@ export function creerDepotLocalStorage(): Depot {
   };
 }
 
-/** Sérialise tout le carnet en JSON lisible (sauvegarde). */
+/** Taille max d'un fichier d'import : au-delà, on refuse (évite de bloquer le navigateur). */
+const TAILLE_MAX_IMPORT = 5_000_000; // 5 Mo
+
+/**
+ * Sérialise tout le carnet en JSON lisible (sauvegarde), avec une enveloppe de
+ * version pour préparer les futures migrations de schéma.
+ */
 export function exporterJSON(recettes: Recette[]): string {
-  return JSON.stringify(recettes, null, 2);
+  return JSON.stringify(
+    { version: 1, exporte_le: new Date().toISOString(), recettes },
+    null,
+    2,
+  );
 }
 
-/** Parse un JSON de sauvegarde ; lève une Error explicite si le format est mauvais. */
+function estNombre(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+/**
+ * Valide une recette importée et complète les champs optionnels manquants.
+ * Lève une Error explicite (avec le numéro de recette) si un champ requis est
+ * cassé — jamais d'import partiel silencieux.
+ */
+function validerRecette(r: unknown, i: number): Recette {
+  const p = `Recette n°${i + 1}`;
+  if (typeof r !== "object" || r === null) throw new Error(`${p} : objet attendu.`);
+  const o = r as Record<string, unknown>;
+  if (typeof o.titre !== "string" || o.titre.trim() === "") {
+    throw new Error(`${p} : titre manquant.`);
+  }
+  if (!Array.isArray(o.ingredients)) {
+    throw new Error(`${p} : liste d'ingrédients manquante.`);
+  }
+  const ingredients: Ingredient[] = o.ingredients.map((ing, j) => {
+    if (
+      typeof ing !== "object" ||
+      ing === null ||
+      typeof (ing as Record<string, unknown>).nom !== "string" ||
+      (ing as Record<string, unknown>).nom === ""
+    ) {
+      throw new Error(`${p}, ingrédient n°${j + 1} : nom manquant.`);
+    }
+    const g = ing as Record<string, unknown>;
+    return {
+      id: typeof g.id === "string" && g.id !== "" ? g.id : nouvelIdIngredient(),
+      nom: (g.nom as string).trim(),
+      quantite: g.quantite === null ? null : estNombre(g.quantite) ? g.quantite : null,
+      unite: typeof g.unite === "string" ? g.unite : "",
+    };
+  });
+  if (ingredients.length === 0) throw new Error(`${p} : au moins un ingrédient est requis.`);
+  if (!Array.isArray(o.etapes) || !o.etapes.every((e) => typeof e === "string")) {
+    throw new Error(`${p} : liste d'étapes manquante.`);
+  }
+  const etapes = (o.etapes as string[]).map((e) => e.trim()).filter((e) => e !== "");
+  if (etapes.length === 0) throw new Error(`${p} : au moins une étape est requise.`);
+  if (typeof o.categorie !== "string" || !CATEGORIES.some((c) => c.value === o.categorie)) {
+    throw new Error(`${p} : catégorie inconnue.`);
+  }
+  if (typeof o.difficulte !== "string" || !(DIFFICULTES as string[]).includes(o.difficulte)) {
+    throw new Error(`${p} : difficulté inconnue.`);
+  }
+  const duree = (v: unknown) => (estNombre(v) && v >= 0 ? v : 0);
+  const maintenant = new Date().toISOString();
+  return {
+    id: typeof o.id === "string" && o.id !== "" ? o.id : nouvelId(),
+    titre: o.titre.trim(),
+    ingredients,
+    etapes,
+    categorie: o.categorie as Categorie,
+    difficulte: o.difficulte as Difficulte,
+    duree_preparation: duree(o.duree_preparation),
+    duree_cuisson: duree(o.duree_cuisson),
+    temps_repos: duree(o.temps_repos),
+    portions: estNombre(o.portions) && o.portions > 0 ? Math.floor(o.portions) : 4,
+    tips: typeof o.tips === "string" ? o.tips : "",
+    note: estNombre(o.note) ? Math.max(0, Math.min(5, o.note)) : 0,
+    favori: o.favori === true,
+    source: typeof o.source === "string" ? o.source : "",
+    essais: duree(o.essais),
+    derniere_fois: typeof o.derniere_fois === "string" ? o.derniere_fois : null,
+    cree_le: typeof o.cree_le === "string" ? o.cree_le : maintenant,
+    modifie_le: typeof o.modifie_le === "string" ? o.modifie_le : maintenant,
+  };
+}
+
+/**
+ * Parse un JSON de sauvegarde. Accepte l'enveloppe versionnée
+ * `{ version: 1, recettes: [...] }` et, pour la rétrocompatibilité, l'ancien
+ * format (tableau nu de recettes). Lève une Error explicite si le format est
+ * mauvais.
+ */
 export function importerJSON(texte: string): Recette[] {
+  if (texte.length > TAILLE_MAX_IMPORT) {
+    throw new Error("Fichier trop volumineux (5 Mo max).");
+  }
   let data: unknown;
   try {
     data = JSON.parse(texte);
   } catch {
     throw new Error("Ce fichier n'est pas du JSON valide.");
   }
-  if (!Array.isArray(data)) {
-    throw new Error("Le fichier doit contenir une liste de recettes.");
-  }
-  const recettes = data as Recette[];
-  for (const r of recettes) {
-    if (typeof r !== "object" || r === null || typeof r.titre !== "string") {
-      throw new Error("Une recette du fichier est incomplète (titre manquant).");
+  let liste: unknown;
+  if (Array.isArray(data)) {
+    liste = data; // ancien format
+  } else if (
+    typeof data === "object" &&
+    data !== null &&
+    Array.isArray((data as { recettes?: unknown }).recettes)
+  ) {
+    const version = (data as { version?: unknown }).version;
+    if (version !== undefined && version !== 1) {
+      throw new Error(`Version de sauvegarde inconnue (${String(version)}).`);
     }
+    liste = (data as { recettes: unknown[] }).recettes;
+  } else {
+    throw new Error("Le fichier doit contenir une liste de recettes ou une sauvegarde Glouton.");
   }
-  return recettes;
+  return (liste as unknown[]).map((r, i) => validerRecette(r, i));
 }

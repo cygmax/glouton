@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Categorie, Difficulte, Ingredient, Recette } from "../types.ts";
 import { CATEGORIES, DIFFICULTES, UNITES } from "../types.ts";
-import { nouvelIdIngredient } from "../storage.ts";
+import { nouvelId, nouvelIdIngredient } from "../storage.ts";
 
 type Props = {
   recetteInitiale: Recette | null;
@@ -32,17 +32,10 @@ function brouillonVide(): BrouillonIngredient {
   return { cle: id, id, nom: "", quantite: "", unite: "" };
 }
 
-/**
- * Identifiant d'une nouvelle recette. `crypto.randomUUID` n'existe que dans un
- * contexte sécurisé (https ou localhost) : on prévoit le repli, sinon l'app se
- * tait au moment d'enregistrer.
- */
-function nouvelId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `r-${Date.now()}-${Math.floor(Math.random() * 1e9).toString(36)}`;
-}
+type BrouillonEtape = {
+  cle: string;
+  texte: string;
+};
 
 export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }: Props) {
   const initiale = recetteInitiale;
@@ -65,8 +58,10 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
       ? initiale.ingredients.map(versBrouillon)
       : [brouillonVide()],
   );
-  const [etapes, setEtapes] = useState<string[]>(
-    initiale && initiale.etapes.length > 0 ? [...initiale.etapes] : [""],
+  const [etapes, setEtapes] = useState<BrouillonEtape[]>(
+    initiale && initiale.etapes.length > 0
+      ? initiale.etapes.map((texte) => ({ cle: nouvelId(), texte }))
+      : [{ cle: nouvelId(), texte: "" }],
   );
 
   const [erreur, setErreur] = useState("");
@@ -85,16 +80,16 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
     setIngredients((liste) => (liste.length <= 1 ? liste : liste.filter((i) => i.cle !== cle)));
   }
 
-  function majEtape(index: number, valeur: string) {
-    setEtapes((liste) => liste.map((e, i) => (i === index ? valeur : e)));
+  function majEtape(cle: string, valeur: string) {
+    setEtapes((liste) => liste.map((e) => (e.cle === cle ? { ...e, texte: valeur } : e)));
   }
 
   function ajouterEtape() {
-    setEtapes((liste) => [...liste, ""]);
+    setEtapes((liste) => [...liste, { cle: nouvelId(), texte: "" }]);
   }
 
-  function retirerEtape(index: number) {
-    setEtapes((liste) => (liste.length <= 1 ? liste : liste.filter((_, i) => i !== index)));
+  function retirerEtape(cle: string) {
+    setEtapes((liste) => (liste.length <= 1 ? liste : liste.filter((e) => e.cle !== cle)));
   }
 
   function deplacerEtape(index: number, delta: number) {
@@ -140,7 +135,7 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
       setErreur("Il faut au moins un ingrédient.");
       return;
     }
-    const etapesRetenues = etapes.map((e) => e.trim()).filter((e) => e !== "");
+    const etapesRetenues = etapes.map((e) => e.texte.trim()).filter((e) => e !== "");
     if (etapesRetenues.length === 0) {
       setErreur("Il faut au moins une étape.");
       return;
@@ -359,13 +354,13 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
       <div className="champ">
         <label>Étapes * — dans l'ordre</label>
         {etapes.map((etape, i) => (
-          <div className="etape-ligne" key={i}>
+          <div className="etape-ligne" key={etape.cle}>
             <span className="etape-num">{i + 1}.</span>
             <textarea
-              value={etape}
+              value={etape.texte}
               placeholder="Préchauffer le four à 180 °C."
               aria-label={`Étape ${i + 1}`}
-              onChange={(e) => majEtape(i, e.target.value)}
+              onChange={(e) => majEtape(etape.cle, e.target.value)}
             />
             <span className="etape-boutons">
               <button
@@ -394,7 +389,7 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
                 aria-label={`Supprimer l'étape ${i + 1}`}
                 title="Supprimer"
                 disabled={etapes.length <= 1}
-                onClick={() => retirerEtape(i)}
+                onClick={() => retirerEtape(etape.cle)}
               >
                 ✕
               </button>
