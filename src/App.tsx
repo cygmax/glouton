@@ -71,8 +71,8 @@ export function App() {
   return (
     <div className="app">
       <header className="entete">
+        <img className="marque-logo" src="./glouton.svg" alt="" width="24" height="24" />
         <button className="marque" onClick={() => setVue("carnet")} title="Retour au carnet">
-          <span className="marque-logo" aria-hidden="true">🦝</span>
           <span className="marque-titre">Glouton</span>
         </button>
         <nav className="nav" aria-label="Navigation principale">
