@@ -22,8 +22,9 @@
   --rouge: #b4452f;
   --rouge-fond: #fdeeea;
 
-  --serif: Georgia, "Times New Roman", serif;
-  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Polices système uniquement (l'app est 100 % locale, pas de webfont). */
+  --serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --sans: "Avenir Next", "Avenir", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 
   --r-sm: 5px;
   --r-md: 10px;
@@ -497,6 +498,32 @@ label {
   color: var(--encre-pale);
 }
 
+.duree-etape {
+  color: var(--encre-pale);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+/* ---------- partage ---------- */
+
+.partage {
+  background: var(--creme-carte);
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-md);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.partage h2 {
+  margin-bottom: 12px;
+}
+
+.partage-aide {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+  color: var(--encre-douce);
+}
+
 /* ---------- formulaire ---------- */
 
 .formulaire {
@@ -560,6 +587,12 @@ label {
 .etape-ligne textarea {
   flex: 1 1 auto;
   min-height: 62px;
+}
+
+.etape-min {
+  flex: 0 0 64px;
+  min-height: 62px;
+  text-align: center;
 }
 
 .etape-ligne .etape-boutons {
@@ -716,6 +749,29 @@ label {
   font-size: 0.95rem;
 }
 
+.cuisine-minuteur {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  justify-content: center;
+  margin-top: 26px;
+}
+
+.cuisine-minuteur .compte {
+  font-family: var(--serif);
+  font-size: 2rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--rouille);
+}
+
+.cuisine-minuteur .minuteur-fini {
+  font-family: var(--serif);
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--vert);
+}
+
 /* ---------- courses ---------- */
 
 .courses-choix {
@@ -846,7 +902,301 @@ label {
   flex-wrap: wrap;
 }
 
+/* ---------- planning ---------- */
+
+.planning-entete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.planning-entete h1 {
+  flex: 1;
+  text-align: center;
+  font-size: 1.2rem;
+}
+
+.planning-grille {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.jour {
+  background: var(--creme-carte);
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-md);
+  padding: 12px 14px;
+}
+
+.jour.aujourdhui {
+  border-color: var(--rouille);
+  border-width: 2px;
+}
+
+.jour h3 {
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  text-transform: capitalize;
+  color: var(--encre);
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.badge-aujourdhui {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #fff;
+  background: var(--rouille);
+  border-radius: var(--r-plein);
+  padding: 2px 8px;
+}
+
+.jour-liste {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.jour-liste li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+.jour-liste a {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- journal ---------- */
+
+.journal-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.journal-item {
+  background: var(--creme-carte);
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-md);
+  padding: 12px 14px;
+  margin-bottom: 8px;
+}
+
+.journal-ligne {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.journal-date {
+  font-size: 0.8rem;
+  color: var(--encre-pale);
+  text-transform: capitalize;
+  min-width: 150px;
+}
+
+.journal-recette {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.journal-recette.supprimee {
+  color: var(--encre-pale);
+  font-weight: 400;
+  font-style: italic;
+}
+
+.journal-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.journal-commentaire {
+  margin: 8px 0 0;
+  font-size: 0.92rem;
+  color: var(--encre-douce);
+  border-left: 3px solid var(--rouille-clair);
+  padding-left: 10px;
+}
+
+.journal-edit {
+  margin-top: 8px;
+}
+
+.journal-edit textarea {
+  margin-bottom: 8px;
+}
+
+/* ---------- statistiques ---------- */
+
+.stats-cartes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  margin: 16px 0 8px;
+}
+
+.stat-carte {
+  background: var(--creme-carte);
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.stat-chiffre {
+  font-family: var(--serif);
+  font-size: 1.6rem;
+  font-weight: 600;
+  color: var(--rouille);
+}
+
+.stat-label {
+  font-size: 0.78rem;
+  color: var(--encre-douce);
+  text-align: center;
+}
+
+.barres {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.barre {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.barre-label {
+  flex: 0 0 110px;
+  font-size: 0.85rem;
+  color: var(--encre-douce);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.barre-piste {
+  flex: 1;
+  height: 14px;
+  background: var(--creme-creux);
+  border-radius: var(--r-plein);
+  overflow: hidden;
+}
+
+.barre-remplissage {
+  height: 100%;
+  background: var(--rouille);
+  border-radius: var(--r-plein);
+}
+
+.barre-remplissage.facile {
+  background: var(--vert);
+}
+
+.barre-remplissage.moyen {
+  background: var(--ambre);
+}
+
+.barre-remplissage.difficile {
+  background: var(--rouge);
+}
+
+.barre-compte {
+  flex: 0 0 24px;
+  text-align: right;
+  font-size: 0.85rem;
+  color: var(--encre-douce);
+}
+
+.histogramme {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 120px;
+  padding: 8px 4px 0;
+  border-bottom: 1px solid var(--bordure);
+  margin-bottom: 8px;
+  overflow-x: auto;
+}
+
+.hist-colonne {
+  flex: 1 0 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 2px;
+}
+
+.hist-valeur {
+  font-size: 0.7rem;
+  color: var(--encre-douce);
+}
+
+.hist-barre {
+  width: 70%;
+  min-height: 2px;
+  background: var(--rouille);
+  border-radius: 3px 3px 0 0;
+}
+
+.hist-label {
+  font-size: 0.62rem;
+  color: var(--encre-pale);
+  white-space: nowrap;
+}
+
+.stats-liste {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.stats-liste li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--bordure);
+}
+
+.stats-detail {
+  margin-left: auto;
+  font-size: 0.85rem;
+  color: var(--encre-pale);
+  white-space: nowrap;
+}
+
 /* ---------- tablette et PC ---------- */
+
+@media (min-width: 620px) {
+  .planning-grille {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+}
 
 @media (min-width: 620px) {
   .grille {

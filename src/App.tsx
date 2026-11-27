@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Recette } from "./types.ts";
-import { creerDepotLocalStorage } from "./storage.ts";
+import type { Essai, Recette } from "./types.ts";
+import { CLE_JOURNAL, creerDepotLocalStorage, ecrireTableau, lireTableau, nouvelId } from "./storage.ts";
 import type { Depot } from "./storage.ts";
 import { Carnet } from "./components/Carnet.tsx";
 import { FicheRecette } from "./components/FicheRecette.tsx";
@@ -8,9 +8,23 @@ import { FormulaireRecette } from "./components/FormulaireRecette.tsx";
 import { ModeCuisine } from "./components/ModeCuisine.tsx";
 import { ListeCourses } from "./components/ListeCourses.tsx";
 import { QuoiCeSoir } from "./components/QuoiCeSoir.tsx";
+import { Planning } from "./components/Planning.tsx";
+import { Journal } from "./components/Journal.tsx";
+import { Stats } from "./components/Stats.tsx";
 import { Reglages } from "./components/Reglages.tsx";
+import { isoLocal } from "./lib/dates.ts";
 
-export type Vue = "carnet" | "fiche" | "formulaire" | "cuisine" | "courses" | "soir" | "reglages";
+export type Vue =
+  | "carnet"
+  | "fiche"
+  | "formulaire"
+  | "cuisine"
+  | "courses"
+  | "soir"
+  | "planning"
+  | "journal"
+  | "stats"
+  | "reglages";
 
 type Route = { vue: Vue; id: string | null };
 
@@ -34,6 +48,12 @@ function lireHash(): Route {
       return { vue: "courses", id: null };
     case "soir":
       return { vue: "soir", id: null };
+    case "planning":
+      return { vue: "planning", id: null };
+    case "journal":
+      return { vue: "journal", id: null };
+    case "stats":
+      return { vue: "stats", id: null };
     case "reglages":
       return { vue: "reglages", id: null };
     default:
@@ -104,6 +124,26 @@ export function App() {
     naviguer("#/");
   }
 
+  /** « Je l'ai faite aujourd'hui » : compteur + dernière fois + entrée au journal. */
+  function marquerFaite(r: Recette) {
+    const maintenant = new Date();
+    depot.modifier({
+      ...r,
+      essais: r.essais + 1,
+      derniere_fois: maintenant.toISOString(),
+      modifie_le: maintenant.toISOString(),
+    });
+    const journal = lireTableau<Essai>(CLE_JOURNAL);
+    journal.push({
+      id: nouvelId(),
+      recette_id: r.id,
+      date: isoLocal(maintenant),
+      commentaire: "",
+    });
+    ecrireTableau(CLE_JOURNAL, journal);
+    rafraichir();
+  }
+
   const recetteActive = idActif ? recettes.find((r) => r.id === idActif) ?? null : null;
 
   // Garde-fou : une fiche/mode cuisine vers une recette supprimée renvoie au carnet.
@@ -129,11 +169,14 @@ export function App() {
           <a className={vue === "carnet" ? "actif" : ""} href="#/">
             Carnet
           </a>
-          <a className={vue === "soir" ? "actif" : ""} href="#/soir">
-            Ce soir ?
+          <a className={vue === "planning" ? "actif" : ""} href="#/planning">
+            Planning
           </a>
           <a className={vue === "courses" ? "actif" : ""} href="#/courses">
             Courses
+          </a>
+          <a className={vue === "soir" ? "actif" : ""} href="#/soir">
+            Ce soir ?
           </a>
           <a className={vue === "reglages" ? "actif" : ""} href="#/reglages">
             Réglages
@@ -148,10 +191,7 @@ export function App() {
           <FicheRecette
             recette={recetteActive}
             onSupprimer={() => supprimer(recetteActive.id)}
-            onMaj={(r) => {
-              depot.modifier(r);
-              rafraichir();
-            }}
+            onFaite={() => marquerFaite(recetteActive)}
           />
         )}
 
@@ -171,6 +211,12 @@ export function App() {
 
         {vue === "soir" && <QuoiCeSoir recettes={recettes} />}
 
+        {vue === "planning" && <Planning recettes={recettes} />}
+
+        {vue === "journal" && <Journal recettes={recettes} />}
+
+        {vue === "stats" && <Stats recettes={recettes} />}
+
         {vue === "reglages" && (
           <Reglages
             recettes={recettes}
@@ -183,7 +229,8 @@ export function App() {
       </main>
 
       <footer className="pied">
-        Glouton — carnet de recettes personnel. Données enregistrées dans ce navigateur.
+        Glouton — carnet de recettes personnel. Données enregistrées dans ce navigateur. ·{" "}
+        <a href="#/journal">Journal</a> · <a href="#/stats">Statistiques</a>
       </footer>
     </div>
   );

@@ -35,6 +35,8 @@ function brouillonVide(): BrouillonIngredient {
 type BrouillonEtape = {
   cle: string;
   texte: string;
+  /** minutes, en texte ("" = pas de minuteur) */
+  minuteur: string;
 };
 
 export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }: Props) {
@@ -60,8 +62,13 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
   );
   const [etapes, setEtapes] = useState<BrouillonEtape[]>(
     initiale && initiale.etapes.length > 0
-      ? initiale.etapes.map((texte) => ({ cle: nouvelId(), texte }))
-      : [{ cle: nouvelId(), texte: "" }],
+      ? initiale.etapes.map((texte, i) => ({
+          cle: nouvelId(),
+          texte,
+          minuteur:
+            initiale.durees_etapes?.[i] != null ? String(initiale.durees_etapes[i]) : "",
+        }))
+      : [{ cle: nouvelId(), texte: "", minuteur: "" }],
   );
 
   const [erreur, setErreur] = useState("");
@@ -84,8 +91,12 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
     setEtapes((liste) => liste.map((e) => (e.cle === cle ? { ...e, texte: valeur } : e)));
   }
 
+  function majDureeEtape(cle: string, valeur: string) {
+    setEtapes((liste) => liste.map((e) => (e.cle === cle ? { ...e, minuteur: valeur } : e)));
+  }
+
   function ajouterEtape() {
-    setEtapes((liste) => [...liste, { cle: nouvelId(), texte: "" }]);
+    setEtapes((liste) => [...liste, { cle: nouvelId(), texte: "", minuteur: "" }]);
   }
 
   function retirerEtape(cle: string) {
@@ -148,6 +159,10 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
       titre: titre.trim(),
       ingredients: ingredientsRetenus,
       etapes: etapesRetenues,
+      durees_etapes: etapes.map((e) => {
+        const m = nombre(e.minuteur);
+        return m > 0 ? Math.min(999, Math.floor(m)) : null;
+      }),
       difficulte,
       categorie,
       duree_preparation: nombre(preparation),
@@ -361,6 +376,17 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
               placeholder="Préchauffer le four à 180 °C."
               aria-label={`Étape ${i + 1}`}
               onChange={(e) => majEtape(etape.cle, e.target.value)}
+            />
+            <input
+              className="etape-min"
+              type="number"
+              min={0}
+              max={999}
+              value={etape.minuteur}
+              placeholder="⏱"
+              title="Minuteur de cette étape (minutes)"
+              aria-label={`Minuteur de l'étape ${i + 1} en minutes`}
+              onChange={(e) => majDureeEtape(etape.cle, e.target.value)}
             />
             <span className="etape-boutons">
               <button

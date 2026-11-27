@@ -24,6 +24,9 @@ export type Recette = {
   titre: string;
   ingredients: Ingredient[];
   etapes: string[];
+  /** Durée de minuteur de chaque étape, en minutes, parallèle à `etapes`
+   *  (null = pas de minuteur). Optionnel : absent des anciennes recettes. */
+  durees_etapes?: (number | null)[];
   difficulte: Difficulte;
   categorie: Categorie;
   duree_preparation: number;
@@ -38,6 +41,15 @@ export type Recette = {
   derniere_fois: string | null;
   cree_le: string;
   modifie_le: string;
+};
+
+/** Une entrée du journal de cuisine : la recette a été faite à cette date. */
+export type Essai = {
+  id: string;
+  recette_id: string;
+  /** date locale yyyy-MM-dd */
+  date: string;
+  commentaire: string;
 };
 
 export const CATEGORIES: { value: Categorie; label: string }[] = [

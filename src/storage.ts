@@ -4,6 +4,43 @@ import { recettesDemo } from "./data/demo.ts";
 
 const CLE = "glouton.recettes.v1";
 
+/** Clés localStorage des modules UI (courses, planning, journal). */
+export const CLE_CHOISIES = "glouton.courses.choisies.v1";
+export const CLE_COCHES = "glouton.courses.coches.v1";
+export const CLE_PLANNING = "glouton.planning.v1";
+export const CLE_JOURNAL = "glouton.journal.v1";
+
+/** Lit un tableau JSON stocké ; tableau vide si absent ou illisible. */
+export function lireTableau<T>(cle: string): T[] {
+  try {
+    const brut = localStorage.getItem(cle);
+    if (!brut) return [];
+    const data = JSON.parse(brut);
+    return Array.isArray(data) ? (data as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Écrit un tableau JSON ; ne fait rien si le stockage est plein/refusé. */
+export function ecrireTableau<T>(cle: string, valeurs: T[]): void {
+  try {
+    localStorage.setItem(cle, JSON.stringify(valeurs));
+  } catch {
+    // quota plein : l'état reste utilisable, il ne survivra juste pas au rechargement
+  }
+}
+
+/** Lit un ensemble de chaînes stocké (Set JSON). */
+export function lireEnsemble(cle: string): Set<string> {
+  return new Set(lireTableau<string>(cle));
+}
+
+/** Écrit un ensemble de chaînes. */
+export function ecrireEnsemble(cle: string, valeurs: Set<string>): void {
+  ecrireTableau(cle, [...valeurs]);
+}
+
 /** Interface de stockage : locale aujourd'hui, remplaçable plus tard. */
 export interface Depot {
   lister(): Recette[];
@@ -190,6 +227,9 @@ function validerRecette(r: unknown, i: number): Recette {
     titre: o.titre.trim(),
     ingredients,
     etapes,
+    durees_etapes: Array.isArray(o.durees_etapes)
+      ? o.durees_etapes.map((d) => (estNombre(d) && d > 0 ? Math.floor(d) : null))
+      : undefined,
     categorie: o.categorie as Categorie,
     difficulte: o.difficulte as Difficulte,
     duree_preparation: duree(o.duree_preparation),

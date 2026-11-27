@@ -1,29 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Ingredient, Recette } from "../types.ts";
+import { CLE_CHOISIES, CLE_COCHES, ecrireEnsemble, lireEnsemble } from "../storage.ts";
 import { agregerCourses } from "../lib/courses.ts";
 import { miseEchelle } from "../lib/portions.ts";
-
-const CLE_COCHES = "glouton.courses.coches.v1";
-const CLE_CHOISIES = "glouton.courses.choisies.v1";
-
-function lireEnsemble(cle: string): Set<string> {
-  try {
-    const brut = localStorage.getItem(cle);
-    if (!brut) return new Set();
-    const data = JSON.parse(brut);
-    return Array.isArray(data) ? new Set(data as string[]) : new Set();
-  } catch {
-    return new Set();
-  }
-}
-
-function ecrireEnsemble(cle: string, valeurs: Set<string>): void {
-  try {
-    localStorage.setItem(cle, JSON.stringify([...valeurs]));
-  } catch {
-    // quota plein : la liste reste utilisable, elle ne survivra juste pas au rechargement
-  }
-}
 
 type Props = {
   recettes: Recette[];

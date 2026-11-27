@@ -1,8 +1,11 @@
 import { useState } from "react";
 import type { Recette } from "../types.ts";
 import { labelCategorie } from "../types.ts";
+import { exporterJSON } from "../storage.ts";
 import { dureeTotale, formaterDuree, formaterQuantite } from "../lib/format.ts";
 import { miseEchelle } from "../lib/portions.ts";
+import { dureeEtape } from "../lib/minuteur.ts";
+import { nomFichierRecette, recetteEnTexte } from "../lib/partage.ts";
 
 const CLE_PORTIONS = "glouton.portions.v1";
 
@@ -31,7 +34,7 @@ function ecrirePortions(m: Record<string, number>): void {
 type Props = {
   recette: Recette;
   onSupprimer: () => void;
-  onMaj: (recette: Recette) => void;
+  onFaite: () => void;
 };
 
 function formaterDate(iso: string | null): string {
@@ -45,15 +48,40 @@ function formaterDate(iso: string | null): string {
   });
 }
 
-export function FicheRecette({ recette, onSupprimer, onMaj }: Props) {
+export function FicheRecette({ recette, onSupprimer, onFaite }: Props) {
   const [portions, setPortions] = useState(() => {
     const memorisee = lirePortions()[recette.id];
     if (memorisee && memorisee > 0) return Math.min(100, Math.floor(memorisee));
     return recette.portions || 1;
   });
   const [confirmation, setConfirmation] = useState(false);
+  const [partageOuvert, setPartageOuvert] = useState(false);
+  const [retourPartage, setRetourPartage] = useState("");
 
   const total = dureeTotale(recette);
+
+  async function copierPressePapier(texte: string, ok: string) {
+    try {
+      await navigator.clipboard.writeText(texte);
+      setRetourPartage(ok);
+    } catch {
+      setRetourPartage("Copie refusée par le navigateur.");
+    }
+  }
+
+  function telechargerJSON() {
+    const nom = nomFichierRecette(recette);
+    const blob = new Blob([exporterJSON([recette])], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nom;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setRetourPartage(`Fichier téléchargé : ${nom}`);
+  }
 
   function changerPortions(v: number) {
     setPortions(v);
@@ -62,15 +90,7 @@ export function FicheRecette({ recette, onSupprimer, onMaj }: Props) {
     ecrirePortions(m);
   }
 
-  function marquerFaite() {
-    const maintenant = new Date().toISOString();
-    onMaj({
-      ...recette,
-      essais: recette.essais + 1,
-      derniere_fois: maintenant,
-      modifie_le: maintenant,
-    });
-  }
+
 
   return (
     <>
@@ -87,7 +107,16 @@ export function FicheRecette({ recette, onSupprimer, onMaj }: Props) {
         <button className="bouton" onClick={() => window.print()}>
           Imprimer
         </button>
-        <button className="bouton" onClick={marquerFaite}>
+        <button
+          className="bouton"
+          onClick={() => {
+            setPartageOuvert((v) => !v);
+            setRetourPartage("");
+          }}
+        >
+          Partager
+        </button>
+        <button className="bouton" onClick={onFaite}>
           Je l'ai faite aujourd'hui
         </button>
         {confirmation ? (
@@ -105,6 +134,51 @@ export function FicheRecette({ recette, onSupprimer, onMaj }: Props) {
           </button>
         )}
       </div>
+
+      {partageOuvert && (
+        <div className="partage">
+          <h2>Partager « {recette.titre} »</h2>
+          <div className="reglages-actions">
+            <button
+              className="bouton"
+              onClick={() =>
+                copierPressePapier(
+                  recetteEnTexte(recette, portions),
+                  `Texte copié (quantités pour ${portions} personne${portions > 1 ? "s" : ""}).`,
+                )
+              }
+            >
+              Copier le texte
+            </button>
+            <button
+              className="bouton"
+              onClick={() =>
+                copierPressePapier(exporterJSON([recette]), "JSON copié dans le presse-papier.")
+              }
+            >
+              Copier le JSON
+            </button>
+            <button className="bouton" onClick={telechargerJSON}>
+              Télécharger le JSON
+            </button>
+            <button
+              className="bouton"
+              onClick={() => copierPressePapier(location.href, "Lien copié dans le presse-papier.")}
+            >
+              Copier le lien
+            </button>
+          </div>
+          <p className="partage-aide">
+            Le texte se colle n'importe où (SMS, mail). Le fichier JSON s'importe dans les
+            Réglages du destinataire. Le lien rouvre cette fiche dans ce navigateur.
+          </p>
+          {retourPartage !== "" && (
+            <p className="vide" role="status">
+              {retourPartage}
+            </p>
+          )}
+        </div>
+      )}
 
       <article className="fiche">
         <h1>
@@ -156,9 +230,15 @@ export function FicheRecette({ recette, onSupprimer, onMaj }: Props) {
 
         <h3>Préparation</h3>
         <ol>
-          {recette.etapes.map((etape, i) => (
-            <li key={i}>{etape}</li>
-          ))}
+          {recette.etapes.map((etape, i) => {
+            const d = dureeEtape(recette, i);
+            return (
+              <li key={i}>
+                {etape}
+                {d !== null && <span className="duree-etape"> · ⏱ {formaterDuree(d)}</span>}
+              </li>
+            );
+          })}
         </ol>
 
         {recette.tips.trim() !== "" && (

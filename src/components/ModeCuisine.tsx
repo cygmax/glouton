@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { Recette } from "../types.ts";
-import { formaterQuantite } from "../lib/format.ts";
+import { formaterDuree, formaterQuantite } from "../lib/format.ts";
+import { dureeEtape, formaterCompteARebours, jouerAlarme } from "../lib/minuteur.ts";
 
 type Props = {
   recette: Recette;
 };
+
+type Minuteur = { total: number; reste: number; fini: boolean };
 
 /**
  * Mode cuisine : plein écran, une étape à la fois, gros caractères.
@@ -14,12 +17,36 @@ type Props = {
 export function ModeCuisine({ recette }: Props) {
   const [index, setIndex] = useState(0);
   const [montrerIngredients, setMontrerIngredients] = useState(false);
+  const [minuteur, setMinuteur] = useState<Minuteur | null>(null);
   const verrou = useRef<WakeLockSentinel | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   const etapes = recette.etapes.length > 0 ? recette.etapes : ["(aucune étape renseignée)"];
   const derniere = index >= etapes.length - 1;
   const lienRetour = `#/recette/${recette.id}`;
+  const duree = dureeEtape(recette, index);
+
+  // Compte à rebours du minuteur (un seul à la fois, il survit au changement d'étape).
+  useEffect(() => {
+    if (!minuteur || minuteur.fini) return;
+    const t = setInterval(() => {
+      setMinuteur((m) => (m && !m.fini && m.reste > 0 ? { ...m, reste: m.reste - 1 } : m));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [minuteur !== null, minuteur?.fini]);
+
+  // À zéro : alarme sonore douce + vibration, une seule fois.
+  useEffect(() => {
+    if (minuteur && minuteur.reste === 0 && !minuteur.fini) {
+      jouerAlarme();
+      navigator.vibrate?.([200, 100, 200, 100, 200]);
+      setMinuteur({ ...minuteur, fini: true });
+    }
+  }, [minuteur]);
+
+  function lancerMinuteur(secondes: number) {
+    setMinuteur({ total: secondes, reste: secondes, fini: false });
+  }
 
   // Gestion du focus : on entre dans le dialog, et on rend le focus à
   // l'élément qui l'avait avant (le bouton « Mode cuisine » de la fiche).
@@ -131,6 +158,33 @@ export function ModeCuisine({ recette }: Props) {
         <p className="cuisine-etape">{etapes[index]}</p>
         {recette.tips.trim() !== "" && index === etapes.length - 1 && (
           <p className="cuisine-tips">💡 {recette.tips}</p>
+        )}
+        {minuteur ? (
+          <div className="cuisine-minuteur" role="timer" aria-live="polite">
+            {minuteur.fini ? (
+              <>
+                <span className="minuteur-fini">⏱ C'est prêt !</span>
+                <button className="bouton discret" onClick={() => setMinuteur(null)}>
+                  OK
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="compte">{formaterCompteARebours(minuteur.reste)}</span>
+                <button className="bouton discret" onClick={() => setMinuteur(null)}>
+                  Annuler
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          duree !== null && (
+            <div className="cuisine-minuteur">
+              <button className="bouton" onClick={() => lancerMinuteur(duree * 60)}>
+                ⏱ Minuteur {formaterDuree(duree)}
+              </button>
+            </div>
+          )
         )}
       </div>
 
