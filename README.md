@@ -42,6 +42,7 @@ installation et sans Internet.
 npm install
 npm run dev        # serveur de développement, http://localhost:5173
 npm run build      # vérifie les types PUIS construit dans dist/
+npm run build:pwa  # idem + PWA (service worker + manifest, VITE_PWA=true)
 npm run preview    # sert le build de production localement
 npm test           # tests des fonctions pures (vitest)
 ```
@@ -74,7 +75,9 @@ par un serveur HTTP** — c'est le cas de GitHub Pages.
 1. Pousse le dépôt sur GitHub.
 2. **Settings → Pages → Source : GitHub Actions.**
 3. Le workflow `.github/workflows/deploy.yml` se charge du reste à chaque
-   push sur `main`.
+   push sur `main` : types, tests, puis `npm run build:pwa` — la PWA est
+   active (service worker + manifest), l'app s'installe sur téléphone et
+   fonctionne **hors-ligne** (les recettes restent dans le navigateur).
 
 Il te faut un `package-lock.json` dans le dépôt (`npm install` le génère) : sans
 lui, `npm ci` échoue — le workflow prévoit un repli sur `npm install`, mais il

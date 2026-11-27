@@ -15,12 +15,20 @@
   --encre-pale: #75685a;
   --rouille: #a86a2a;
   --rouille-clair: #c8913c;
+  --rouille-fonce: #96601f;
   --vert: #3f7a4a;
   --vert-fond: #eef7ee;
   --ambre: #8a6a12;
   --ambre-fond: #fdf6e3;
   --rouge: #b4452f;
   --rouge-fond: #fdeeea;
+
+  /* couleurs dérivées, surchargées aussi en mode sombre */
+  --fond-controle: #ffffff;
+  --bordure-vert: #b6d8bd;
+  --bordure-ambre: #dcc27a;
+  --bordure-danger: #dd9a8a;
+  --texte-sur-accent: #ffffff;
 
   /* Polices système uniquement (l'app est 100 % locale, pas de webfont). */
   --serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
@@ -169,7 +177,7 @@ a.bouton {
   padding: 9px 16px;
   border: 1px solid var(--bordure);
   border-radius: var(--r-sm);
-  background: #fff;
+  background: var(--fond-controle);
   color: var(--encre);
   cursor: pointer;
   text-decoration: none;
@@ -187,17 +195,17 @@ a.bouton:hover {
 button.bouton.principal {
   background: var(--rouille);
   border-color: var(--rouille);
-  color: #fff;
+  color: var(--texte-sur-accent);
   font-weight: 600;
 }
 
 button.bouton.principal:hover {
-  background: #96601f;
+  background: var(--rouille-fonce);
 }
 
 button.bouton.danger {
   color: var(--rouge);
-  border-color: #dd9a8a;
+  border-color: var(--bordure-danger);
 }
 
 button.bouton.discret {
@@ -223,7 +231,7 @@ textarea {
   min-height: var(--cible);
   padding: 9px 11px;
   color: var(--encre);
-  background: #fff;
+  background: var(--fond-controle);
   border: 1px solid var(--bordure);
   border-radius: var(--r-sm);
 }
@@ -385,19 +393,19 @@ label {
 .badge.facile {
   background: var(--vert-fond);
   color: var(--vert);
-  border-color: #b6d8bd;
+  border-color: var(--bordure-vert);
 }
 
 .badge.moyen {
   background: var(--ambre-fond);
   color: var(--ambre);
-  border-color: #dcc27a;
+  border-color: var(--bordure-ambre);
 }
 
 .badge.difficile {
   background: var(--rouge-fond);
   color: var(--rouge);
-  border-color: #dd9a8a;
+  border-color: var(--bordure-danger);
 }
 
 .vide,
@@ -412,7 +420,7 @@ label {
 
 .erreur {
   background: var(--rouge-fond);
-  border-color: #dd9a8a;
+  border-color: var(--bordure-danger);
   color: var(--rouge);
 }
 
@@ -467,7 +475,7 @@ label {
 
 .fiche .tip {
   background: var(--ambre-fond);
-  border: 1px solid #dcc27a;
+  border: 1px solid var(--bordure-ambre);
   border-radius: var(--r-sm);
   padding: 10px 13px;
   font-size: 0.92rem;
@@ -481,7 +489,7 @@ label {
   font-size: 0.85rem;
   color: var(--encre-douce);
   padding: 10px 12px;
-  background: #fff;
+  background: var(--fond-controle);
   border: 1px solid var(--bordure);
   border-radius: var(--r-sm);
 }
@@ -609,13 +617,13 @@ label {
   padding: 2px;
   border: 1px solid var(--bordure);
   border-radius: var(--r-sm);
-  background: #fff;
+  background: var(--fond-controle);
   color: var(--encre-douce);
   cursor: pointer;
 }
 
 .bouton-mini:disabled {
-  color: #ccc5ba;
+  color: var(--encre-pale);
   cursor: default;
 }
 
@@ -744,7 +752,7 @@ label {
   margin: 20px auto 0;
   padding: 12px 15px;
   background: var(--ambre-fond);
-  border: 1px solid #dcc27a;
+  border: 1px solid var(--bordure-ambre);
   border-radius: var(--r-sm);
   font-size: 0.95rem;
 }
@@ -952,7 +960,7 @@ label {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #fff;
+  color: var(--texte-sur-accent);
   background: var(--rouille);
   border-radius: var(--r-plein);
   padding: 2px 8px;
@@ -1190,6 +1198,45 @@ label {
   white-space: nowrap;
 }
 
+/* ---------- mode sombre (suit le thème système) ---------- */
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --creme-page: #1f1812;
+    --creme-carte: #2a2119;
+    --creme-creux: #372c22;
+    --bordure: #473a2c;
+    --encre: #f2e9dc;
+    --encre-douce: #cbb9a4;
+    --encre-pale: #a89684;
+    --rouille: #d89a4a;
+    --rouille-clair: #e8b36a;
+    --rouille-fonce: #b97f35;
+    --vert: #93c99e;
+    --vert-fond: #1e2b1e;
+    --ambre: #d9b45c;
+    --ambre-fond: #2b2412;
+    --rouge: #e08a76;
+    --rouge-fond: #331c16;
+    --fond-controle: #2a2119;
+    --bordure-vert: #3c5c42;
+    --bordure-ambre: #6b5a2a;
+    --bordure-danger: #7a4a3c;
+    /* bouton principal rouille clair : texte sombre pour le contraste */
+    --texte-sur-accent: #1f1812;
+    --ombre: 0 1px 3px rgba(0, 0, 0, 0.45);
+  }
+}
+
+/* ---------- contraste renforcé (accessibilité) ---------- */
+
+@media (prefers-contrast: more) {
+  :root {
+    --encre-douce: #4a3e31;
+    --encre-pale: #5d5142;
+  }
+}
+
 /* ---------- tablette et PC ---------- */
 
 @media (min-width: 620px) {
@@ -1254,6 +1301,30 @@ label {
 /* ---------- impression : une fiche seule, lisible en noir sur blanc ---------- */
 
 @media print {
+  /* L'impression est toujours noir sur blanc, même en mode sombre. */
+  :root {
+    --creme-page: #ffffff;
+    --creme-carte: #ffffff;
+    --creme-creux: #eeeeee;
+    --bordure: #999999;
+    --encre: #000000;
+    --encre-douce: #333333;
+    --encre-pale: #555555;
+    --rouille: #000000;
+    --rouille-clair: #333333;
+    --rouille-fonce: #000000;
+    --vert: #000000;
+    --vert-fond: #ffffff;
+    --ambre: #000000;
+    --ambre-fond: #ffffff;
+    --rouge: #000000;
+    --rouge-fond: #ffffff;
+    --fond-controle: #ffffff;
+    --bordure-vert: #999999;
+    --bordure-ambre: #999999;
+    --bordure-danger: #999999;
+    --texte-sur-accent: #ffffff;
+  }
   body {
     background: #fff;
     font-size: 12pt;

@@ -157,6 +157,23 @@ export function creerDepotLocalStorage(): Depot {
   };
 }
 
+/**
+ * Copie d'une recette (« enregistrer comme variante ») : nouvel id, titre
+ * suffixé « (copie) », compteurs remis à zéro, dates à maintenant.
+ */
+export function dupliquerRecette(r: Recette, maintenant: Date = new Date()): Recette {
+  const iso = maintenant.toISOString();
+  return {
+    ...r,
+    id: nouvelId(),
+    titre: `${r.titre} (copie)`,
+    essais: 0,
+    derniere_fois: null,
+    cree_le: iso,
+    modifie_le: iso,
+  };
+}
+
 /** Taille max d'un fichier d'import : au-delà, on refuse (évite de bloquer le navigateur). */
 const TAILLE_MAX_IMPORT = 5_000_000; // 5 Mo
 

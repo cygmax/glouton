@@ -35,6 +35,7 @@ type Props = {
   recette: Recette;
   onSupprimer: () => void;
   onFaite: () => void;
+  onDupliquer: () => void;
 };
 
 function formaterDate(iso: string | null): string {
@@ -48,7 +49,7 @@ function formaterDate(iso: string | null): string {
   });
 }
 
-export function FicheRecette({ recette, onSupprimer, onFaite }: Props) {
+export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Props) {
   const [portions, setPortions] = useState(() => {
     const memorisee = lirePortions()[recette.id];
     if (memorisee && memorisee > 0) return Math.min(100, Math.floor(memorisee));
@@ -104,6 +105,9 @@ export function FicheRecette({ recette, onSupprimer, onFaite }: Props) {
         <a className="bouton" href={`#/modifier/${recette.id}`}>
           Modifier
         </a>
+        <button className="bouton" onClick={onDupliquer} title="Créer une copie éditable">
+          Dupliquer
+        </button>
         <button className="bouton" onClick={() => window.print()}>
           Imprimer
         </button>

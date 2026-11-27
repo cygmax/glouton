@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { exporterJSON, importerJSON } from "../storage.ts";
+import { dupliquerRecette, exporterJSON, importerJSON } from "../storage.ts";
 import type { Recette } from "../types.ts";
 
 const exemple: Recette = {
@@ -73,6 +73,17 @@ describe("exporterJSON / importerJSON", () => {
 
   it("rejette un fichier trop volumineux", () => {
     expect(() => importerJSON(" ".repeat(6_000_000))).toThrow("trop volumineux");
+  });
+
+  it("duplique avec un nouvel id, « (copie) » et compteurs remis à zéro", () => {
+    const copie = dupliquerRecette(exemple, new Date("2026-11-27T12:00:00.000Z"));
+    expect(copie.id).not.toBe(exemple.id);
+    expect(copie.titre).toBe("Soupe de légumes (copie)");
+    expect(copie.essais).toBe(0);
+    expect(copie.derniere_fois).toBeNull();
+    expect(copie.ingredients).toEqual(exemple.ingredients);
+    expect(copie.etapes).toEqual(exemple.etapes);
+    expect(copie.cree_le).toBe("2026-11-27T12:00:00.000Z");
   });
 
   it("complète les champs optionnels manquants avec des défauts sûrs", () => {

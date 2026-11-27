@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Essai, Recette } from "./types.ts";
-import { CLE_JOURNAL, creerDepotLocalStorage, ecrireTableau, lireTableau, nouvelId } from "./storage.ts";
+import { CLE_JOURNAL, creerDepotLocalStorage, dupliquerRecette, ecrireTableau, lireTableau, nouvelId } from "./storage.ts";
 import type { Depot } from "./storage.ts";
 import { Carnet } from "./components/Carnet.tsx";
 import { FicheRecette } from "./components/FicheRecette.tsx";
@@ -124,6 +124,14 @@ export function App() {
     naviguer("#/");
   }
 
+  /** Duplique la recette et ouvre le formulaire sur la copie. */
+  function dupliquer(r: Recette) {
+    const copie = dupliquerRecette(r);
+    depot.creer(copie);
+    rafraichir();
+    naviguer(`#/modifier/${copie.id}`);
+  }
+
   /** « Je l'ai faite aujourd'hui » : compteur + dernière fois + entrée au journal. */
   function marquerFaite(r: Recette) {
     const maintenant = new Date();
@@ -192,6 +200,7 @@ export function App() {
             recette={recetteActive}
             onSupprimer={() => supprimer(recetteActive.id)}
             onFaite={() => marquerFaite(recetteActive)}
+            onDupliquer={() => dupliquer(recetteActive)}
           />
         )}
 
