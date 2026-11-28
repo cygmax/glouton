@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { ChefHat, Plus } from "lucide-react";
 import type { Recette } from "../types.ts";
 import { CATEGORIES, DIFFICULTES, labelCategorie } from "../types.ts";
 import { correspondRecherche } from "../lib/recherche.ts";
@@ -116,7 +117,8 @@ export function Carnet({ recettes }: Props) {
           ))}
         </select>
         <a className="bouton principal ajouter" href="#/nouveau">
-          + Ajouter une recette
+          <Plus className="btn-icone" aria-hidden="true" />
+          <span className="btn-texte">Ajouter une recette</span>
         </a>
       </div>
 
@@ -180,7 +182,8 @@ function CarteRecette({ recette }: { recette: Recette }) {
       {apercu && <div className="apercu">{apercu}</div>}
       <div className="meta">
         <a className="bouton discret" href={`#/cuisine/${recette.id}`}>
-          👨‍🍳 Cuisiner
+          <ChefHat className="btn-icone" aria-hidden="true" />
+          <span className="btn-texte">Cuisiner</span>
         </a>
       </div>
     </article>

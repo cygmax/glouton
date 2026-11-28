@@ -1,4 +1,16 @@
 import { useState } from "react";
+import {
+  ArrowLeft,
+  ChefHat,
+  Check,
+  Copy,
+  Pencil,
+  Printer,
+  Share2,
+  Trash2,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import type { Recette } from "../types.ts";
 import { labelCategorie } from "../types.ts";
 import { exporterJSON } from "../storage.ts";
@@ -98,23 +110,23 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
     <>
       <div className="fiche-actions">
         <a className="bouton" href="#/" title="Retour au carnet">
-          <span className="btn-icone" aria-hidden="true">←</span>
+          <ArrowLeft className="btn-icone" aria-hidden="true" />
           <span className="btn-texte">Le carnet</span>
         </a>
         <a className="bouton" href={`#/cuisine/${recette.id}`} title="Mode cuisine plein écran">
-          <span className="btn-icone" aria-hidden="true">👨‍🍳</span>
+          <ChefHat className="btn-icone" aria-hidden="true" />
           <span className="btn-texte">Mode cuisine</span>
         </a>
         <a className="bouton" href={`#/modifier/${recette.id}`} title="Modifier la recette">
-          <span className="btn-icone" aria-hidden="true">✏️</span>
+          <Pencil className="btn-icone" aria-hidden="true" />
           <span className="btn-texte">Modifier</span>
         </a>
         <button className="bouton" onClick={onDupliquer} title="Créer une copie éditable">
-          <span className="btn-icone" aria-hidden="true">📑</span>
+          <Copy className="btn-icone" aria-hidden="true" />
           <span className="btn-texte">Dupliquer</span>
         </button>
         <button className="bouton" onClick={() => window.print()} title="Imprimer la fiche">
-          <span className="btn-icone" aria-hidden="true">🖨️</span>
+          <Printer className="btn-icone" aria-hidden="true" />
           <span className="btn-texte">Imprimer</span>
         </button>
         <button
@@ -125,17 +137,17 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
             setRetourPartage("");
           }}
         >
-          <span className="btn-icone" aria-hidden="true">🔗</span>
+          <Share2 className="btn-icone" aria-hidden="true" />
           <span className="btn-texte">Partager</span>
         </button>
         <button className="bouton" onClick={onFaite} title="Marquer comme faite aujourd'hui">
-          <span className="btn-icone" aria-hidden="true">✅</span>
+          <Check className="btn-icone" aria-hidden="true" />
           <span className="btn-texte">Faite aujourd'hui</span>
         </button>
         {confirmation ? (
           <>
             <button className="bouton danger" onClick={onSupprimer} title="Confirmer la suppression">
-              <span className="btn-icone" aria-hidden="true">⚠️</span>
+              <TriangleAlert className="btn-icone" aria-hidden="true" />
               <span className="btn-texte">Confirmer</span>
             </button>
             <button
@@ -143,7 +155,7 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
               onClick={() => setConfirmation(false)}
               title="Annuler"
             >
-              <span className="btn-icone" aria-hidden="true">✕</span>
+              <X className="btn-icone" aria-hidden="true" />
               <span className="btn-texte">Annuler</span>
             </button>
           </>
@@ -153,7 +165,7 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
             onClick={() => setConfirmation(true)}
             title="Supprimer la recette"
           >
-            <span className="btn-icone" aria-hidden="true">🗑️</span>
+            <Trash2 className="btn-icone" aria-hidden="true" />
             <span className="btn-texte">Supprimer</span>
           </button>
         )}

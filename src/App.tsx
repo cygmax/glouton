@@ -13,6 +13,7 @@ import { Journal } from "./components/Journal.tsx";
 import { Stats } from "./components/Stats.tsx";
 import { Reglages } from "./components/Reglages.tsx";
 import { isoLocal } from "./lib/dates.ts";
+import { fusionnerRecettes, type RapportFusion } from "./lib/fusion.ts";
 
 export type Vue =
   | "carnet"
@@ -124,6 +125,14 @@ export function App() {
     naviguer("#/");
   }
 
+  /** Import en fusion : ajoute ce qui n'existe pas, ne efface rien. */
+  function importerFusion(liste: Recette[]): RapportFusion {
+    const rapport = fusionnerRecettes(recettes, liste);
+    depot.remplacerTout(rapport.resultat);
+    rafraichir();
+    return rapport;
+  }
+
   /** Duplique la recette et ouvre le formulaire sur la copie. */
   function dupliquer(r: Recette) {
     const copie = dupliquerRecette(r);
@@ -229,6 +238,7 @@ export function App() {
         {vue === "reglages" && (
           <Reglages
             recettes={recettes}
+            onImporterFusion={importerFusion}
             onRemplacerTout={(liste) => {
               depot.remplacerTout(liste);
               rafraichir();

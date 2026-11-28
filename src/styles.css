@@ -222,6 +222,13 @@ button.bouton:disabled {
   cursor: default;
 }
 
+/* Icônes Lucide dans les boutons (le composant rend un <svg> 24x24). */
+.btn-icone {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+}
+
 input,
 select,
 textarea {
@@ -1297,20 +1304,26 @@ label {
 /* Sur téléphone, la nav principale reste atteignable au pouce : elle est collante
    en haut, et les boutons font au moins 44 px de haut. */
 @media (max-width: 480px) {
-  /* Barre d'actions de la fiche : icônes seules (le texte reste pour les
-     lecteurs d'écran via .sr-only). */
+  /* Barre d'actions de la fiche : icônes seules, SANS bordure autour
+     (le texte reste pour les lecteurs d'écran via .sr-only). */
   .fiche-actions {
-    gap: 6px;
+    gap: 4px;
   }
   .fiche-actions .bouton {
     flex: 1 0 auto;
     min-width: var(--cible);
-    padding: 8px 10px;
+    padding: 8px 6px;
     justify-content: center;
+    background: transparent;
+    border-color: transparent;
+  }
+  .fiche-actions .bouton:hover {
+    background: var(--creme-creux);
+    border-color: transparent;
   }
   .fiche-actions .btn-icone {
-    font-size: 1.25rem;
-    line-height: 1;
+    width: 24px;
+    height: 24px;
   }
   .fiche-actions .btn-texte {
     position: absolute;
