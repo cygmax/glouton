@@ -101,7 +101,8 @@ Mise en place :
    (Websites → Add a site → `cygma.store`, puis les nameservers Cloudflare chez le
    registrar). C'est Cloudflare qui terminera le SSL (certificat automatique).
 1. `npx wrangler d1 create glouton` → copier le `database_id` dans `cloudflare/wrangler.toml`,
-   puis `npx wrangler d1 migrations apply glouton --remote` (le CI le fait aussi, idempotent).
+   puis `npx wrangler d1 migrations apply glouton --remote --config cloudflare/wrangler.toml`
+   (le `--config` est requis hors du dossier `cloudflare/` ; le CI l'utilise aussi, idempotent).
 2. (optionnel) `npx wrangler secret put ACCES_CODE` pour verrouiller l'API par en-tête `x-glouton-code`.
 3. Secrets GitHub `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (Settings → Secrets and
    variables → Actions). Le token doit avoir **Workers Scripts: Edit** et **Workers D1: Edit**

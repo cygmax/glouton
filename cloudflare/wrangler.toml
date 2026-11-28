@@ -3,7 +3,9 @@
 # Mise en place (une fois) :
 #   1. Créer la base D1 :  npx wrangler d1 create glouton
 #      → copier le database_id ci-dessous.
-#   2. Appliquer le schéma en production :  npx wrangler d1 migrations apply glouton --remote
+#   2. Appliquer le schéma en production (depuis la racine du dépôt, --config est
+#      obligatoire ; depuis ce dossier, il est implicite) :
+#      npx wrangler d1 migrations apply glouton --remote --config cloudflare/wrangler.toml
 #      (en local, `wrangler dev` applique migrations/ automatiquement ; le worker
 #      fait aussi CREATE TABLE IF NOT EXISTS en sécurité).
 #   3. (optionnel) Poser le code d'accès de l'API :  npx wrangler secret put ACCES_CODE
