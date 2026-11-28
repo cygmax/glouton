@@ -15,6 +15,7 @@ import { Reglages } from "./components/Reglages.tsx";
 import { isoLocal } from "./lib/dates.ts";
 import { fusionnerRecettes, type RapportFusion } from "./lib/fusion.ts";
 import {
+  detecterOrigineWorker,
   ecrireConfigCloud,
   lireConfigCloud,
   pousserVersCloud,
@@ -163,6 +164,23 @@ export function App() {
     if (cloudActif) void tirerEtPousser();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cloudActif]);
+
+  // Si l'app est servie par le Worker Glouton (glouton.cygma.store) et qu'aucune
+  // config cloud n'existe encore, l'activer automatiquement sur cette origine :
+  // les données partent alors dans D1 via l'API. Une config existante (même
+  // désactivée) est toujours respectée.
+  useEffect(() => {
+    if (lireConfigCloud() !== null) return;
+    let annule = false;
+    void detecterOrigineWorker().then((cfg) => {
+      if (annule || !cfg) return;
+      ecrireConfigCloud(cfg);
+      setCfgCloud(cfg);
+    });
+    return () => {
+      annule = true;
+    };
+  }, []);
 
   function enregistrerConfigCloud(c: ConfigCloud) {
     ecrireConfigCloud(c);

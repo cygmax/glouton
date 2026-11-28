@@ -48,6 +48,25 @@ export function ecrireConfigCloud(cfg: ConfigCloud): void {
   }
 }
 
+/**
+ * Détecte si l'app est servie par le Worker Glouton (glouton.cygma.store) :
+ * sonde `GET /api/sante` sur l'origine courante. Si c'est bien Glouton, renvoie
+ * une config prête à l'emploi (synchro activée sur cette origine) ; sinon null
+ * (GitHub Pages, fichier unique file://, autre hébergeur → l'app reste locale).
+ */
+export async function detecterOrigineWorker(): Promise<ConfigCloud | null> {
+  if (typeof location === "undefined" || !/^https?:$/.test(location.protocol)) return null;
+  try {
+    const res = await fetch(`${location.origin}/api/sante`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; service?: string };
+    if (data.ok !== true || data.service !== "glouton") return null;
+    return { url: location.origin, code: "", actif: true };
+  } catch {
+    return null;
+  }
+}
+
 /** Nettoie l'URL : sans slash final, pour éviter les doubles « //api ». */
 function baseUrl(cfg: ConfigCloud): string {
   return cfg.url.trim().replace(/\/+$/, "");

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   CLE_CLOUD,
+  detecterOrigineWorker,
   ecrireConfigCloud,
   lireConfigCloud,
   pousserVersCloud,
@@ -95,5 +96,41 @@ describe("tirerDepuisCloud", () => {
   it("erreur HTTP → throw avec le statut", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 500, statusText: "Server Error" })));
     await expect(tirerDepuisCloud(cfg)).rejects.toThrow("500");
+  });
+});
+
+describe("detecterOrigineWorker", () => {
+  it("renvoie une config active quand /api/sante répond Glouton sur l'origine courante", async () => {
+    vi.stubGlobal("location", { origin: "https://glouton.cygma.store", protocol: "https:" });
+    const fetchMock = vi.fn(
+      async (_url: string | URL | Request) =>
+        new Response(JSON.stringify({ ok: true, service: "glouton", version: 2 }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const detectee = await detecterOrigineWorker();
+    expect(detectee).toEqual({ url: "https://glouton.cygma.store", code: "", actif: true });
+    expect(fetchMock.mock.calls[0][0]).toBe("https://glouton.cygma.store/api/sante");
+  });
+
+  it("renvoie null sur file:// sans appeler fetch (fichier unique reste local)", async () => {
+    vi.stubGlobal("location", { origin: "null", protocol: "file:" });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await detecterOrigineWorker()).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("renvoie null si l'origine ne répond pas Glouton (ex. GitHub Pages)", async () => {
+    vi.stubGlobal("location", { origin: "https://cygma.github.io", protocol: "https:" });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("404", { status: 404 })));
+    expect(await detecterOrigineWorker()).toBeNull();
+  });
+
+  it("renvoie null si le réseau échoue", async () => {
+    vi.stubGlobal("location", { origin: "https://x.test", protocol: "https:" });
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new Error("réseau coupé");
+    }));
+    expect(await detecterOrigineWorker()).toBeNull();
   });
 });

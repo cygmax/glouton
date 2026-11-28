@@ -112,8 +112,13 @@ Mise en place :
    id D1 présents, messages d'erreur explicites) → migrations D1 → `wrangler deploy`.
 
 Vérification : `curl https://glouton.cygma.store/api/sante` → `{"ok":true,…}`.
-Dans l'app : **Réglages → Synchronisation Cloudflare → URL = `https://glouton.cygma.store`**
-(+ le code si `ACCES_CODE` est posé).
+
+**Les données vont dans D1 automatiquement** : quand l'app est servie par le Worker
+(elle le reconnaît à son `/api/sante`), la synchro s'active toute seule sur
+`https://glouton.cygma.store` — chaque modification est écrite en D1 via
+`PUT /api/recettes`, et le carnet distant est récupéré à l'ouverture. Sur GitHub
+Pages ou en `file://`, l'app reste 100 % locale. Si `ACCES_CODE` est posé, le code
+se règle une fois dans **Réglages → Synchronisation Cloudflare** (persisté en local).
 
 Variante apex (`https://cygma.store` directement) : dans `wrangler.toml`, remplace le
 pattern par `cygma.store/*` (possible car la zone est chez Cloudflare ; supprimer d'abord
