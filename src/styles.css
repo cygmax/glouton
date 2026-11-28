@@ -865,10 +865,25 @@ label {
 
 .cuisine-minuteur {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 8px 14px;
   justify-content: center;
   margin-top: 26px;
+}
+
+/* À quoi correspond le minuteur (étape lancée), en petit sous le compte. */
+.cuisine-minuteur .minuteur-label {
+  flex-basis: 100%;
+  text-align: center;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--encre-pale);
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .cuisine-minuteur .compte {

@@ -1,0 +1,37 @@
+name: Déployer sur Cloudflare
+# Remplace (ou complète) le déploiement GitHub Pages : le Worker sert le build
+# dist/ en statique + l'API /api/recettes en KV. Secrets GitHub requis :
+# CLOUDFLARE_API_TOKEN (API token « Edit Cloudflare Workers ») et
+# CLOUDFLARE_ACCOUNT_ID. Le namespace KV RECETTES doit exister (voir
+# cloudflare/wrangler.toml).
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cloudflare
+  cancel-in-progress: false
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Installer
+        run: npm ci || npm install
+      - name: Vérifier les types
+        run: npx tsc --noEmit
+      - name: Lancer les tests
+        run: npx vitest run
+      - name: "Construire (avec PWA : service worker + manifest)"
+        run: npm run build:pwa
+      - name: Déployer le Worker (assets dist/ + API KV)
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config cloudflare/wrangler.toml

@@ -7,7 +7,14 @@ type Props = {
   recette: Recette;
 };
 
-type Minuteur = { total: number; reste: number; fini: boolean };
+type Minuteur = {
+  total: number;
+  reste: number;
+  fini: boolean;
+  /** À quoi correspond le minuteur (groupe + texte de l'étape) : affiché en
+      petit sous le compte à rebours, utile quand on est passé à la suite. */
+  label: string;
+};
 
 /**
  * Mode cuisine : plein écran, une étape à la fois, gros caractères.
@@ -53,8 +60,8 @@ export function ModeCuisine({ recette }: Props) {
     }
   }, [minuteur]);
 
-  function lancerMinuteur(secondes: number) {
-    setMinuteur({ total: secondes, reste: secondes, fini: false });
+  function lancerMinuteur(secondes: number, label: string) {
+    setMinuteur({ total: secondes, reste: secondes, fini: false, label });
   }
 
   // Gestion du focus : on entre dans le dialog, et on rend le focus à
@@ -174,6 +181,7 @@ export function ModeCuisine({ recette }: Props) {
             {minuteur.fini ? (
               <>
                 <span className="minuteur-fini">⏱ C'est prêt !</span>
+                <span className="minuteur-label">{minuteur.label}</span>
                 <button className="bouton discret" onClick={() => setMinuteur(null)}>
                   OK
                 </button>
@@ -181,6 +189,7 @@ export function ModeCuisine({ recette }: Props) {
             ) : (
               <>
                 <span className="compte">{formaterCompteARebours(minuteur.reste)}</span>
+                <span className="minuteur-label">{minuteur.label}</span>
                 <button className="bouton discret" onClick={() => setMinuteur(null)}>
                   Annuler
                 </button>
@@ -190,7 +199,14 @@ export function ModeCuisine({ recette }: Props) {
         ) : (
           duree !== null && (
             <div className="cuisine-minuteur">
-              <button className="bouton" onClick={() => lancerMinuteur(duree * 60)}>
+              <button
+                className="bouton"
+                onClick={() => {
+                  const e = etapes[index];
+                  const label = e.groupe ? `${e.groupe} — ${e.texte}` : e.texte;
+                  lancerMinuteur(duree * 60, label);
+                }}
+              >
                 ⏱ Minuteur {formaterDuree(duree)}
               </button>
             </div>

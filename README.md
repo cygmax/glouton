@@ -87,6 +87,23 @@ vaut mieux le committer.
 racine du domaine et l'app afficherait une page blanche sur
 `https://<ton-compte>.github.io/<le-repo>/`.
 
+## Déployer sur Cloudflare (Worker + KV)
+
+En plus de Pages, le workflow `.github/workflows/deploy-cloudflare.yml` déploie
+le **Worker** `cloudflare/worker.ts` : il sert le build `dist/` en statique et
+expose une API `/api/recettes` adossée à un namespace **KV** (binding
+`RECETTES`). Mise en place :
+
+1. `npx wrangler kv namespace create RECETTES` → copier l'id dans `cloudflare/wrangler.toml`.
+2. (optionnel) `npx wrangler secret put ACCES_CODE` pour verrouiller l'API par en-tête `x-glouton-code`.
+3. Secrets GitHub `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`.
+4. Chaque push sur `main` déploie : `tsc` → `vitest` → `build:pwa` → `wrangler deploy`.
+
+Dev local du worker : `npm run dev:cloud` (ou `deno run -A npm:wrangler@4 dev --config cloudflare/wrangler.toml`).
+Côté app, la synchro se règle dans **Réglages → Synchronisation Cloudflare** (URL
+du worker + code). L'app reste **local-first** : le serveur n'est qu'une
+sauvegarde/synchro, tout marche hors-ligne.
+
 ## Structure
 
 ```
@@ -118,13 +135,16 @@ src/
 
 ## Les données
 
-Stockées sous la clé `glouton.recettes.v1` du `localStorage`.
+Stockées sous la clé `glouton.recettes.v2` du `localStorage` (l'ancienne clé
+`v1` est migrée automatiquement).
 
-**À savoir :** le carnet est propre à **cet appareil et à ce navigateur**.
+**À savoir :** par défaut le carnet est propre à **cet appareil et à ce navigateur**.
 Une recette ajoutée sur le téléphone n'apparaîtra pas sur l'ordinateur, et vider
-les données du navigateur efface tout. L'export JSON (Réglages) est le seul
-moyen de transporter ou de sauvegarder le carnet. Une synchronisation entre
-appareils demanderait un serveur — ce n'est pas dans cette version.
+les données du navigateur efface tout. Deux parades : l'export JSON (Réglages), ou
+la **synchronisation Cloudflare** (Réglages → Synchronisation Cloudflare) qui pousse
+le carnet vers le Worker après chaque modification et le récupère au démarrage.
+L'export JSON (Réglages) reste le moyen de transporter ou de sauvegarder le
+carnet **à la main** (fichier).
 
 ## Hors périmètre de cette version
 

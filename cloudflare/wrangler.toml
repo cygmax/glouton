@@ -1,0 +1,25 @@
+# Glouton — Worker Cloudflare : sert le build (../dist) + l'API /api/recettes (KV).
+#
+# Mise en place (une fois) :
+#   1. Créer le namespace KV :  npx wrangler kv namespace create RECETTES
+#      → copier l'id obtenu ci-dessous (et un preview_id pour `wrangler dev`).
+#   2. (optionnel) Poser le code d'accès de l'API :  npx wrangler secret put ACCES_CODE
+#   3. Déployer :  npm run build:pwa  puis  npx wrangler deploy --config cloudflare/wrangler.toml
+#      En CI : .github/workflows/deploy-cloudflare.yml
+#      (secrets GitHub requis : CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID).
+#
+# Développement local :  npx wrangler dev --config cloudflare/wrangler.toml
+#   (avec la machine du projet : deno run -A npm:wrangler@4 dev --config cloudflare/wrangler.toml)
+name = "glouton"
+main = "worker.ts"
+compatibility_date = "2025-11-01"
+
+[assets]
+# Chemin relatif au fichier de config : le build Vite (PWA) est à la racine du dépôt.
+directory = "../dist"
+binding = "ASSETS"
+
+[[kv_namespaces]]
+binding = "RECETTES"
+id = "REMPLACER_PAR_L_ID_KV"
+preview_id = "REMPLACER_PAR_L_ID_KV_PREVIEW"

@@ -14,6 +14,14 @@ import { Stats } from "./components/Stats.tsx";
 import { Reglages } from "./components/Reglages.tsx";
 import { isoLocal } from "./lib/dates.ts";
 import { fusionnerRecettes, type RapportFusion } from "./lib/fusion.ts";
+import {
+  ecrireConfigCloud,
+  lireConfigCloud,
+  pousserVersCloud,
+  tirerDepuisCloud,
+  type ConfigCloud,
+  type StatutSynchro,
+} from "./lib/synchro.ts";
 
 export type Vue =
   | "carnet"
@@ -85,6 +93,13 @@ export function App() {
   const [recettes, setRecettes] = useState<Recette[]>(() => depot.lister());
   const [route, setRoute] = useState<Route>(() => lireHash());
   const [recetteEdition, setRecetteEdition] = useState<Recette | null>(null);
+  // Synchro Cloudflare (optionnelle) : local-first, le cloud n'est qu'une
+  // sauvegarde/synchro — l'app marche sans.
+  const [cfgCloud, setCfgCloud] = useState<ConfigCloud | null>(() => lireConfigCloud());
+  const cloudActif = cfgCloud?.actif === true;
+  const [synchro, setSynchro] = useState<StatutSynchro>(() =>
+    cfgCloud?.actif ? { etat: "en-cours" } : { etat: "inactif" },
+  );
 
   const { vue, id: idActif } = route;
 
@@ -101,8 +116,57 @@ export function App() {
     return () => window.removeEventListener("hashchange", surveiller);
   }, [depot]);
 
+  /** Pousse le carnet vers le Worker si la synchro est active (fire-and-forget). */
+  async function pousserMaintenant(): Promise<void> {
+    if (!cfgCloud?.actif) return;
+    setSynchro({ etat: "en-cours" });
+    try {
+      await pousserVersCloud(cfgCloud, depot.lister());
+      setSynchro({ etat: "ok", quand: new Date().toISOString() });
+    } catch (e) {
+      setSynchro({ etat: "erreur", message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  /**
+   * Tire le carnet depuis le serveur, le fusionne dans le local (ajout +
+   * mise à jour, jamais de suppression), puis repousse le résultat.
+   * Renvoie un message pour l'UI.
+   */
+  async function tirerEtPousser(): Promise<string> {
+    if (!cfgCloud?.actif) return "Synchronisation désactivée.";
+    setSynchro({ etat: "en-cours" });
+    try {
+      const distantes = await tirerDepuisCloud(cfgCloud);
+      const rapport = fusionnerRecettes(depot.lister(), distantes);
+      if (rapport.ajoutes > 0 || rapport.misesAJour > 0) {
+        depot.remplacerTout(rapport.resultat);
+        setRecettes(depot.lister());
+      }
+      await pousserVersCloud(cfgCloud, depot.lister());
+      setSynchro({ etat: "ok", quand: new Date().toISOString() });
+      return `Synchro OK : ${rapport.ajoutes} ajoutée(s), ${rapport.misesAJour} mise(s) à jour depuis le serveur — ${rapport.resultat.length} recette(s) au total.`;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      setSynchro({ etat: "erreur", message });
+      return `Échec de la synchro : ${message}`;
+    }
+  }
+
   function rafraichir() {
     setRecettes(depot.lister());
+    void pousserMaintenant();
+  }
+
+  // Au démarrage (et à l'activation de la synchro) : tirer le cloud et fusionner.
+  useEffect(() => {
+    if (cloudActif) void tirerEtPousser();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cloudActif]);
+
+  function enregistrerConfigCloud(c: ConfigCloud) {
+    ecrireConfigCloud(c);
+    setCfgCloud(c);
   }
 
   function naviguer(h: string) {
@@ -243,13 +307,20 @@ export function App() {
               depot.remplacerTout(liste);
               rafraichir();
             }}
+            configCloud={cfgCloud}
+            statutSynchro={synchro}
+            onEnregistrerConfigCloud={enregistrerConfigCloud}
+            onSynchroniser={tirerEtPousser}
           />
         )}
       </main>
 
       <footer className="pied">
-        Glouton — carnet de recettes personnel. Données enregistrées dans ce navigateur. ·{" "}
-        <a href="#/journal">Journal</a> · <a href="#/stats">Statistiques</a>
+        Glouton — carnet de recettes personnel.{" "}
+        {cloudActif
+          ? "Synchronisé avec ton serveur Cloudflare, avec une copie locale dans ce navigateur."
+          : "Données enregistrées dans ce navigateur."}{" "}
+        · <a href="#/journal">Journal</a> · <a href="#/stats">Statistiques</a>
       </footer>
     </div>
   );

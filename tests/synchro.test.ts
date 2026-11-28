@@ -1,0 +1,99 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import {
+  CLE_CLOUD,
+  ecrireConfigCloud,
+  lireConfigCloud,
+  pousserVersCloud,
+  tirerDepuisCloud,
+  type ConfigCloud,
+} from "../src/lib/synchro.ts";
+import { exporterJSON } from "../src/storage.ts";
+import { recetteTest } from "./testutils.ts";
+
+function mockLocalStorage(): Storage {
+  const m = new Map<string, string>();
+  return {
+    getItem: (k: string) => (m.has(k) ? m.get(k)! : null),
+    setItem: (k: string, v: string) => void m.set(k, String(v)),
+    removeItem: (k: string) => void m.delete(k),
+    clear: () => m.clear(),
+    key: (i: number) => [...m.keys()][i] ?? null,
+    get length() {
+      return m.size;
+    },
+  } as Storage;
+}
+
+const cfg: ConfigCloud = { url: "https://glouton.test/", code: "code-secret", actif: true };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("config cloud (localStorage)", () => {
+  it("rien de stocké → null ; aller-retour ; JSON corrompu → null", () => {
+    vi.stubGlobal("localStorage", mockLocalStorage());
+    expect(lireConfigCloud()).toBeNull();
+    ecrireConfigCloud(cfg);
+    expect(lireConfigCloud()).toEqual({ url: "https://glouton.test/", code: "code-secret", actif: true });
+    localStorage.setItem(CLE_CLOUD, "{cassé");
+    expect(lireConfigCloud()).toBeNull();
+  });
+});
+
+describe("pousserVersCloud", () => {
+  it("PUT /api/recettes avec le code en en-tête et le carnet sérialisé ; URL sans slash final", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, total: 1 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const total = await pousserVersCloud(cfg, [recetteTest("r1")]);
+    expect(total).toBe(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://glouton.test/api/recettes"); // slash final nettoyé
+    expect(init.method).toBe("PUT");
+    const headers = init.headers as Record<string, string>;
+    expect(headers["x-glouton-code"]).toBe("code-secret");
+    expect(JSON.parse(String(init.body)).recettes).toHaveLength(1);
+  });
+
+  it("erreur HTTP → throw avec le message du serveur", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ erreur: "Code d'accès invalide ou manquant." }), { status: 401 }),
+      ),
+    );
+    await expect(pousserVersCloud(cfg, [])).rejects.toThrow("Code d'accès invalide");
+  });
+
+  it("sans code configuré, l'en-tête n'est pas envoyé", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, total: 0 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await pousserVersCloud({ ...cfg, code: "" }, []);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>)["x-glouton-code"]).toBeUndefined();
+  });
+});
+
+describe("tirerDepuisCloud", () => {
+  it("GET /api/recettes, valide la réponse comme un import et rend les recettes", async () => {
+    const r = recetteTest("r1");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(exporterJSON([r]), { status: 200 })),
+    );
+    const liste = await tirerDepuisCloud(cfg);
+    expect(liste).toHaveLength(1);
+    expect(liste[0].id).toBe("r1");
+    expect(liste[0].etapes[0].texte).toBe("chauffer");
+  });
+
+  it("réponse illisible → erreur explicite", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("pas du json", { status: 200 })));
+    await expect(tirerDepuisCloud(cfg)).rejects.toThrow("illisible");
+  });
+
+  it("erreur HTTP → throw avec le statut", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 500, statusText: "Server Error" })));
+    await expect(tirerDepuisCloud(cfg)).rejects.toThrow("500");
+  });
+});

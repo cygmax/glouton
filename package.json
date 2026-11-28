@@ -10,7 +10,9 @@
     "build:pwa": "tsc --noEmit && VITE_PWA=true vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "dev:cloud": "wrangler dev --config cloudflare/wrangler.toml",
+    "deploy:cloud": "npm run build:pwa && wrangler deploy --config cloudflare/wrangler.toml"
   },
   "dependencies": {
     "lucide-react": "^0.545.0",
