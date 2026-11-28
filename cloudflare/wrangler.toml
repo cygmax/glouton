@@ -40,5 +40,5 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "glouton"
-database_id = "REMPLACER_PAR_L_ID_D1"
+database_id = "f2055ee8-a267-4f5a-9ac5-2aea70b05aa1"
 migrations_dir = "migrations"
