@@ -1,9 +1,9 @@
 name: Déployer sur Cloudflare
 # Remplace (ou complète) le déploiement GitHub Pages : le Worker sert le build
-# dist/ en statique + l'API /api/recettes en KV. Secrets GitHub requis :
-# CLOUDFLARE_API_TOKEN (API token « Edit Cloudflare Workers ») et
-# CLOUDFLARE_ACCOUNT_ID. Le namespace KV RECETTES doit exister (voir
-# cloudflare/wrangler.toml).
+# dist/ en statique + l'API /api/recettes en D1 (SQLite managé). Secrets GitHub
+# requis : CLOUDFLARE_API_TOKEN (token « Edit Cloudflare Workers », avec Workers D1
+# en Edit) et CLOUDFLARE_ACCOUNT_ID. La base D1 « glouton » doit exister et son
+# database_id être renseigné dans cloudflare/wrangler.toml (voir README).
 on:
   push:
     branches: [main, master]
@@ -17,8 +17,8 @@ jobs:
   build-deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: Installer
@@ -29,8 +29,27 @@ jobs:
         run: npx vitest run
       - name: "Construire (avec PWA : service worker + manifest)"
         run: npm run build:pwa
-      - name: Déployer le Worker (assets dist/ + API KV)
-        uses: cloudflare/wrangler-action@v3
+      - name: Préflight Cloudflare (secrets + id D1)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Secrets manquants : crée CLOUDFLARE_API_TOKEN et CLOUDFLARE_ACCOUNT_ID dans Settings → Secrets and variables → Actions (voir README « Déployer sur Cloudflare »)."
+            exit 1
+          fi
+          if grep -q "REMPLACER" cloudflare/wrangler.toml; then
+            echo "::error::cloudflare/wrangler.toml contient encore l'id D1 placeholder : lance 'npx wrangler d1 create glouton', copie le database_id dans le toml, commit et re-pousse."
+            exit 1
+          fi
+          echo "Préflight OK."
+      - name: Appliquer les migrations D1 en production (idempotent)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx -y wrangler@4 d1 migrations apply glouton --remote
+      - name: Déployer le Worker (assets dist/ + API D1)
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

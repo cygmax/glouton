@@ -4,7 +4,8 @@
  * Deux rôles :
  *  1. Servir le site (build Vite dans ../dist, binding ASSETS) — remplace
  *     l'hébergement GitHub Pages.
- *  2. Une petite API JSON en KV (binding RECETTES) pour synchroniser le carnet :
+ *  2. Une petite API JSON adossée à D1 (binding DB, table `sauvegarde`) pour
+ *     synchroniser le carnet :
  *       GET  /api/sante      → { ok: true } (sonde, publique)
  *       GET  /api/recettes   → la sauvegarde du carnet (enveloppe versionnée)
  *       PUT  /api/recettes   → remplace la sauvegarde (corps validé comme un import)
@@ -18,20 +19,48 @@
 import { importerJSON } from "../src/storage.ts";
 import type { Recette } from "../src/types.ts";
 
+/** Statement D1 : `bind()` renvoie un nouveau statement, `first`/`run` l'exécutent. */
+export type StatementD1 = {
+  bind(...args: unknown[]): StatementD1;
+  first<T = unknown>(): Promise<T | null>;
+  run(): Promise<unknown>;
+};
+
 /** Bindings du Worker (définis dans wrangler.toml). Types minimaux, sans @cloudflare/workers-types. */
 export type Env = {
-  RECETTES: {
-    get(key: string): Promise<string | null>;
-    put(key: string, value: string): Promise<void>;
-  };
+  /** Base D1 (SQLite managé). On ne garde qu'une ligne : la sauvegarde JSON du carnet. */
+  DB: { prepare(sql: string): StatementD1 };
   ASSETS?: { fetch(request: Request): Promise<Response> };
   /** Secret optionnel : code d'accès exigé sur /api/* via l'en-tête x-glouton-code. */
   ACCES_CODE?: string;
 };
 
-const CLE_KV = "recettes";
 const TAILLE_MAX = 5_000_000; // 5 Mo, comme l'import de fichier
 const EN_TETE_CODE = "x-glouton-code";
+
+/** Sécurité : le schéma existe même si les migrations D1 n'ont pas été appliquées. */
+async function assurerSchema(env: Env): Promise<void> {
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS sauvegarde (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, modifie_le TEXT NOT NULL)",
+  ).run();
+}
+
+async function lireSauvegarde(env: Env): Promise<string | null> {
+  await assurerSchema(env);
+  const ligne = await env.DB.prepare("SELECT json FROM sauvegarde WHERE id = 1").first<{
+    json: string;
+  }>();
+  return ligne?.json ?? null;
+}
+
+async function ecrireSauvegarde(env: Env, json: string, modifieLe: string): Promise<void> {
+  await assurerSchema(env);
+  await env.DB.prepare(
+    "INSERT INTO sauvegarde (id, json, modifie_le) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json, modifie_le = excluded.modifie_le",
+  )
+    .bind(json, modifieLe)
+    .run();
+}
 
 function cors(): Record<string, string> {
   // Le code d'accès (s'il est posé) protège l'API ; CORS ouvert permet aussi à
@@ -73,7 +102,7 @@ async function gererApi(request: Request, env: Env, url: URL): Promise<Response>
   }
 
   if (url.pathname === "/api/recettes" && request.method === "GET") {
-    const brut = await env.RECETTES.get(CLE_KV);
+    const brut = await lireSauvegarde(env);
     if (brut === null) return json({ version: 2, recettes: [] });
     try {
       return json(JSON.parse(brut));
@@ -93,9 +122,10 @@ async function gererApi(request: Request, env: Env, url: URL): Promise<Response>
     } catch (e) {
       return json({ erreur: e instanceof Error ? e.message : "JSON invalide." }, 400);
     }
-    await env.RECETTES.put(
-      CLE_KV,
+    await ecrireSauvegarde(
+      env,
       JSON.stringify({ version: 2, modifie_le: new Date().toISOString(), recettes }),
+      new Date().toISOString(),
     );
     return json({ ok: true, total: recettes.length });
   }

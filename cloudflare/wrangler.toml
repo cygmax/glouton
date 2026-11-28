@@ -1,25 +1,44 @@
-# Glouton — Worker Cloudflare : sert le build (../dist) + l'API /api/recettes (KV).
+# Glouton — Worker Cloudflare : sert le build (../dist) + l'API /api/recettes (D1).
 #
 # Mise en place (une fois) :
-#   1. Créer le namespace KV :  npx wrangler kv namespace create RECETTES
-#      → copier l'id obtenu ci-dessous (et un preview_id pour `wrangler dev`).
-#   2. (optionnel) Poser le code d'accès de l'API :  npx wrangler secret put ACCES_CODE
-#   3. Déployer :  npm run build:pwa  puis  npx wrangler deploy --config cloudflare/wrangler.toml
+#   1. Créer la base D1 :  npx wrangler d1 create glouton
+#      → copier le database_id ci-dessous.
+#   2. Appliquer le schéma en production :  npx wrangler d1 migrations apply glouton --remote
+#      (en local, `wrangler dev` applique migrations/ automatiquement ; le worker
+#      fait aussi CREATE TABLE IF NOT EXISTS en sécurité).
+#   3. (optionnel) Poser le code d'accès de l'API :  npx wrangler secret put ACCES_CODE
+#   4. Déployer :  npm run build:pwa  puis  npx wrangler deploy --config cloudflare/wrangler.toml
 #      En CI : .github/workflows/deploy-cloudflare.yml
 #      (secrets GitHub requis : CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID).
 #
 # Développement local :  npx wrangler dev --config cloudflare/wrangler.toml
 #   (avec la machine du projet : deno run -A npm:wrangler@4 dev --config cloudflare/wrangler.toml)
+#
+# Explorer la base :  npx wrangler d1 execute glouton --remote --command "SELECT modifie_le, length(json) FROM sauvegarde"
 name = "glouton"
 main = "worker.ts"
 compatibility_date = "2025-11-01"
+
+# Domaine perso : le Worker répond sur https://glouton.cygma.store (custom domain =
+# le worker EST l'origine du hostname, certificat SSL automatique).
+# PRÉREQUIS : la zone cygma.store doit être active sur ce compte Cloudflare
+# (Websites → Add a site, puis nameservers Cloudflare chez le registrar).
+# Si le deploy échoue avec « zone not found », ajoute d'abord le domaine à Cloudflare.
+# Variante apex (cygma.store directement) : pattern = "cygma.store" — possible
+# car la zone est chez Cloudflare (après avoir supprimé tout CNAME existant sur l'apex).
+routes = [
+  { pattern = "glouton.cygma.store", zone_name = "cygma.store", custom_domain = true },
+]
+# Une fois le domaine perso confirmé, désactiver l'URL workers.dev :
+# workers_dev = false
 
 [assets]
 # Chemin relatif au fichier de config : le build Vite (PWA) est à la racine du dépôt.
 directory = "../dist"
 binding = "ASSETS"
 
-[[kv_namespaces]]
-binding = "RECETTES"
-id = "REMPLACER_PAR_L_ID_KV"
-preview_id = "REMPLACER_PAR_L_ID_KV_PREVIEW"
+[[d1_databases]]
+binding = "DB"
+database_name = "glouton"
+database_id = "REMPLACER_PAR_L_ID_D1"
+migrations_dir = "migrations"

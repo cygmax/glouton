@@ -1,25 +1,43 @@
 import { describe, it, expect } from "vitest";
-import worker, { type Env } from "../cloudflare/worker.ts";
+import worker, { type Env, type StatementD1 } from "../cloudflare/worker.ts";
 import { exporterJSON } from "../src/storage.ts";
 import { recetteTest } from "./testutils.ts";
 
-/** KV en mémoire, même interface que le binding Cloudflare. */
-function kvMemoire() {
-  const m = new Map<string, string>();
+/** D1 en mémoire : une table `sauvegarde` à une ligne, pilotée par le SQL du worker. */
+function dbMemoire() {
+  let ligne: { json: string; modifie_le: string } | null = null;
+  function statement(sql: string, args: unknown[]): StatementD1 {
+    return {
+      bind(...a: unknown[]) {
+        return statement(sql, a);
+      },
+      async first<T = unknown>(): Promise<T | null> {
+        if (sql.startsWith("SELECT json FROM sauvegarde")) {
+          return (ligne ? { json: ligne.json } : null) as T;
+        }
+        return null;
+      },
+      async run(): Promise<unknown> {
+        if (sql.startsWith("CREATE TABLE")) return { success: true };
+        if (sql.startsWith("INSERT INTO sauvegarde")) {
+          ligne = { json: String(args[0]), modifie_le: String(args[1]) };
+          return { success: true };
+        }
+        throw new Error(`SQL inattendu dans le mock : ${sql}`);
+      },
+    };
+  }
   return {
-    async get(k: string) {
-      return m.has(k) ? m.get(k)! : null;
+    prepare(sql: string) {
+      return statement(sql, []);
     },
-    async put(k: string, v: string) {
-      m.set(k, v);
-    },
-    _m: m,
+    _ligne: () => ligne,
   };
 }
 
 function env(extra: Partial<Env> = {}): Env {
   return {
-    RECETTES: kvMemoire(),
+    DB: dbMemoire(),
     ACCES_CODE: "code-secret",
     ASSETS: {
       fetch: async () =>

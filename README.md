@@ -87,17 +87,42 @@ vaut mieux le committer.
 racine du domaine et l'app afficherait une page blanche sur
 `https://<ton-compte>.github.io/<le-repo>/`.
 
-## Déployer sur Cloudflare (Worker + KV)
+## Déployer sur Cloudflare (Worker + D1 + domaine perso)
 
 En plus de Pages, le workflow `.github/workflows/deploy-cloudflare.yml` déploie
 le **Worker** `cloudflare/worker.ts` : il sert le build `dist/` en statique et
-expose une API `/api/recettes` adossée à un namespace **KV** (binding
-`RECETTES`). Mise en place :
+expose une API `/api/recettes` adossée à une base **D1** (binding `DB`, table
+`sauvegarde`, schéma dans `cloudflare/migrations/`). Le worker répond sur
+**`https://glouton.cygma.store`** (custom domain déclaré dans `wrangler.toml`).
 
-1. `npx wrangler kv namespace create RECETTES` → copier l'id dans `cloudflare/wrangler.toml`.
+Mise en place :
+
+0. **Le domaine `cygma.store` doit être une zone active sur ton compte Cloudflare**
+   (Websites → Add a site → `cygma.store`, puis les nameservers Cloudflare chez le
+   registrar). C'est Cloudflare qui terminera le SSL (certificat automatique).
+1. `npx wrangler d1 create glouton` → copier le `database_id` dans `cloudflare/wrangler.toml`,
+   puis `npx wrangler d1 migrations apply glouton --remote` (le CI le fait aussi, idempotent).
 2. (optionnel) `npx wrangler secret put ACCES_CODE` pour verrouiller l'API par en-tête `x-glouton-code`.
-3. Secrets GitHub `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`.
-4. Chaque push sur `main` déploie : `tsc` → `vitest` → `build:pwa` → `wrangler deploy`.
+3. Secrets GitHub `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (Settings → Secrets and
+   variables → Actions). Le token doit avoir **Workers Scripts: Edit** et **Workers D1: Edit**
+   (le modèle « Edit Cloudflare Workers » convient ; Account ID : visible
+   dans le tableau de bord Cloudflare ou via `npx wrangler whoami`).
+4. Chaque push sur `main` déploie : `tsc` → `vitest` → `build:pwa` → préflight (secrets +
+   id D1 présents, messages d'erreur explicites) → migrations D1 → `wrangler deploy`.
+
+Vérification : `curl https://glouton.cygma.store/api/sante` → `{"ok":true,…}`.
+Dans l'app : **Réglages → Synchronisation Cloudflare → URL = `https://glouton.cygma.store`**
+(+ le code si `ACCES_CODE` est posé).
+
+Variante apex (`https://cygma.store` directement) : dans `wrangler.toml`, remplace le
+pattern par `cygma.store/*` (possible car la zone est chez Cloudflare ; supprimer d'abord
+tout CNAME existant sur l'apex). Une fois le domaine perso confirmé, tu peux poser
+`workers_dev = false` pour couper l'URL `*.workers.dev`.
+
+Si le workflow échoue, lis les lignes `✘ [ERROR]` dans l'onglet **Actions** : « secrets
+manquants » ou « id D1 placeholder » = refaire les étapes 1–3 ; « Authentication failed »
+= token invalide ou sans la permission D1 ; « zone not found » = étape 0 pas faite ;
+« 401/403 » côté app = mauvais `ACCES_CODE`.
 
 Dev local du worker : `npm run dev:cloud` (ou `deno run -A npm:wrangler@4 dev --config cloudflare/wrangler.toml`).
 Côté app, la synchro se règle dans **Réglages → Synchronisation Cloudflare** (URL

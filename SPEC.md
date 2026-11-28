@@ -1,7 +1,7 @@
 # Glouton — cahier des charges v1
 
 Carnet de recettes de cuisine personnel. Nom : **Glouton** (animal gourmand).
-Usage : **PC et téléphone, à égalité**. Cible d'hébergement : **GitHub Pages** (historique) puis **Cloudflare Workers** (worker + KV, synchro optionnelle du carnet — l'app reste local-first).
+Usage : **PC et téléphone, à égalité**. Cible d'hébergement : **GitHub Pages** (historique) puis **Cloudflare Workers** sur `glouton.cygma.store` (worker + D1, synchro optionnelle du carnet — l'app reste local-first).
 
 ## 1. Stack imposée
 
@@ -180,5 +180,5 @@ src/components/  (Carnet, CarteRecette, FicheRecette, FormulaireRecette,
                   ModeCuisine, ListeCourses, QuoiCeSoir, Reglages)
 src/data/demo.ts
 tests/  ← tests vitest des fonctions pures de src/lib/ (un *.test.ts par module)
-cloudflare/worker.ts + wrangler.toml  ← Worker Cloudflare : assets dist/ + API /api/recettes (KV)
+cloudflare/worker.ts + wrangler.toml  ← Worker Cloudflare (glouton.cygma.store) : assets dist/ + API /api/recettes (D1)
 ```
