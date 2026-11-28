@@ -24,7 +24,7 @@ jobs:
         run: npx tsc --noEmit
       - name: Lancer les tests
         run: npx vitest run
-      - name: Construire (avec PWA : service worker + manifest)
+      - name: "Construire (avec PWA : service worker + manifest)"
         run: npm run build:pwa
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

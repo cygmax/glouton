@@ -6,6 +6,7 @@ import { dureeTotale, formaterDuree, formaterQuantite } from "../lib/format.ts";
 import { miseEchelle } from "../lib/portions.ts";
 import { dureeEtape } from "../lib/minuteur.ts";
 import { nomFichierRecette, recetteEnTexte } from "../lib/partage.ts";
+import { QrCode } from "./QrCode.tsx";
 
 const CLE_PORTIONS = "glouton.portions.v1";
 
@@ -96,45 +97,64 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
   return (
     <>
       <div className="fiche-actions">
-        <a className="bouton" href="#/">
-          ← Le carnet
+        <a className="bouton" href="#/" title="Retour au carnet">
+          <span className="btn-icone" aria-hidden="true">←</span>
+          <span className="btn-texte">Le carnet</span>
         </a>
-        <a className="bouton" href={`#/cuisine/${recette.id}`}>
-          👨‍🍳 Mode cuisine
+        <a className="bouton" href={`#/cuisine/${recette.id}`} title="Mode cuisine plein écran">
+          <span className="btn-icone" aria-hidden="true">👨‍🍳</span>
+          <span className="btn-texte">Mode cuisine</span>
         </a>
-        <a className="bouton" href={`#/modifier/${recette.id}`}>
-          Modifier
+        <a className="bouton" href={`#/modifier/${recette.id}`} title="Modifier la recette">
+          <span className="btn-icone" aria-hidden="true">✏️</span>
+          <span className="btn-texte">Modifier</span>
         </a>
         <button className="bouton" onClick={onDupliquer} title="Créer une copie éditable">
-          Dupliquer
+          <span className="btn-icone" aria-hidden="true">📑</span>
+          <span className="btn-texte">Dupliquer</span>
         </button>
-        <button className="bouton" onClick={() => window.print()}>
-          Imprimer
+        <button className="bouton" onClick={() => window.print()} title="Imprimer la fiche">
+          <span className="btn-icone" aria-hidden="true">🖨️</span>
+          <span className="btn-texte">Imprimer</span>
         </button>
         <button
           className="bouton"
+          title="Partager la recette"
           onClick={() => {
             setPartageOuvert((v) => !v);
             setRetourPartage("");
           }}
         >
-          Partager
+          <span className="btn-icone" aria-hidden="true">🔗</span>
+          <span className="btn-texte">Partager</span>
         </button>
-        <button className="bouton" onClick={onFaite}>
-          Je l'ai faite aujourd'hui
+        <button className="bouton" onClick={onFaite} title="Marquer comme faite aujourd'hui">
+          <span className="btn-icone" aria-hidden="true">✅</span>
+          <span className="btn-texte">Faite aujourd'hui</span>
         </button>
         {confirmation ? (
           <>
-            <button className="bouton danger" onClick={onSupprimer}>
-              Confirmer la suppression
+            <button className="bouton danger" onClick={onSupprimer} title="Confirmer la suppression">
+              <span className="btn-icone" aria-hidden="true">⚠️</span>
+              <span className="btn-texte">Confirmer</span>
             </button>
-            <button className="bouton discret" onClick={() => setConfirmation(false)}>
-              Annuler
+            <button
+              className="bouton discret"
+              onClick={() => setConfirmation(false)}
+              title="Annuler"
+            >
+              <span className="btn-icone" aria-hidden="true">✕</span>
+              <span className="btn-texte">Annuler</span>
             </button>
           </>
         ) : (
-          <button className="bouton danger" onClick={() => setConfirmation(true)}>
-            Supprimer
+          <button
+            className="bouton danger"
+            onClick={() => setConfirmation(true)}
+            title="Supprimer la recette"
+          >
+            <span className="btn-icone" aria-hidden="true">🗑️</span>
+            <span className="btn-texte">Supprimer</span>
           </button>
         )}
       </div>
@@ -172,9 +192,17 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
               Copier le lien
             </button>
           </div>
+          <div className="partage-qr">
+            <QrCode valeur={recetteEnTexte(recette, portions)} taille={200} />
+            <p className="partage-aide">
+              Scanne ce QR code avec un téléphone : il contient <strong>le texte complet de la
+              recette</strong> (ingrédients à l'échelle des {portions} personne
+              {portions > 1 ? "s" : ""}, étapes, astuce) — copiable tel quel.
+            </p>
+          </div>
           <p className="partage-aide">
-            Le texte se colle n'importe où (SMS, mail). Le fichier JSON s'importe dans les
-            Réglages du destinataire. Le lien rouvre cette fiche dans ce navigateur.
+            Le bouton « Copier le lien » ci-dessus rouvre cette fiche dans ce navigateur. Le
+            fichier JSON s'importe dans les Réglages du destinataire.
           </p>
           {retourPartage !== "" && (
             <p className="vide" role="status">

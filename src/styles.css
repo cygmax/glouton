@@ -532,6 +532,34 @@ label {
   color: var(--encre-douce);
 }
 
+.partage-qr {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.qrcode {
+  flex: 0 0 auto;
+  border: 1px solid var(--bordure);
+  border-radius: var(--r-sm);
+  background: #fff;
+  padding: 6px;
+}
+
+/* Texte masqué visuellement mais lisible par les lecteurs d'écran. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ---------- formulaire ---------- */
 
 .formulaire {
@@ -1269,6 +1297,32 @@ label {
 /* Sur téléphone, la nav principale reste atteignable au pouce : elle est collante
    en haut, et les boutons font au moins 44 px de haut. */
 @media (max-width: 480px) {
+  /* Barre d'actions de la fiche : icônes seules (le texte reste pour les
+     lecteurs d'écran via .sr-only). */
+  .fiche-actions {
+    gap: 6px;
+  }
+  .fiche-actions .bouton {
+    flex: 1 0 auto;
+    min-width: var(--cible);
+    padding: 8px 10px;
+    justify-content: center;
+  }
+  .fiche-actions .btn-icone {
+    font-size: 1.25rem;
+    line-height: 1;
+  }
+  .fiche-actions .btn-texte {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
   .entete {
     padding: 8px 10px;
   }
