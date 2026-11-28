@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Recette } from "../types.ts";
+import type { Etape, Recette } from "../types.ts";
 import { formaterDuree, formaterQuantite } from "../lib/format.ts";
 import { dureeEtape, formaterCompteARebours, jouerAlarme } from "../lib/minuteur.ts";
 
@@ -21,10 +21,19 @@ export function ModeCuisine({ recette }: Props) {
   const verrou = useRef<WakeLockSentinel | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  const etapes = recette.etapes.length > 0 ? recette.etapes : ["(aucune étape renseignée)"];
+  const etapes: Etape[] =
+    recette.etapes.length > 0
+      ? recette.etapes
+      : [{ id: "vide", texte: "(aucune étape renseignée)", groupe: null, minuteur: null }];
   const derniere = index >= etapes.length - 1;
   const lienRetour = `#/recette/${recette.id}`;
   const duree = dureeEtape(recette, index);
+  // Titre du groupe affiché quand il change par rapport à l'étape précédente.
+  const groupeCourant =
+    etapes[index].groupe != null &&
+    (index === 0 || etapes[index - 1].groupe !== etapes[index].groupe)
+      ? etapes[index].groupe
+      : null;
 
   // Compte à rebours du minuteur (un seul à la fois, il survit au changement d'étape).
   useEffect(() => {
@@ -155,7 +164,8 @@ export function ModeCuisine({ recette }: Props) {
             Dernière étape, puis à table. <span aria-hidden="true">🦝</span>
           </p>
         ) : null}
-        <p className="cuisine-etape">{etapes[index]}</p>
+        {groupeCourant && <p className="cuisine-groupe">{groupeCourant}</p>}
+        <p className="cuisine-etape">{etapes[index].texte}</p>
         {recette.tips.trim() !== "" && index === etapes.length - 1 && (
           <p className="cuisine-tips">💡 {recette.tips}</p>
         )}

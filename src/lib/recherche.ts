@@ -1,4 +1,4 @@
-import type { Ingredient } from "../types.ts";
+import type { Etape, Ingredient } from "../types.ts";
 
 /**
  * Normalise une chaîne pour la recherche : minuscules, sans accents,
@@ -29,13 +29,17 @@ export function correspondRecherche(
     titre: string;
     ingredients: Pick<Ingredient, "nom">[];
     tips: string;
-    etapes: string[];
+    etapes: Etape[];
   },
 ): boolean {
   const q = normaliser(requete.trim());
   if (q === "") return true;
   const noms = champs.ingredients.map((i) => i.nom).join(" ");
-  const etapes = champs.etapes.join(" ");
+  // On cherche aussi dans le titre du groupe : « pâte » retrouve les étapes
+  // rangées sous « La pâte ».
+  const etapes = champs.etapes
+    .map((e) => (e.groupe ? `${e.groupe} ${e.texte}` : e.texte))
+    .join(" ");
   const cible = normaliser(`${champs.titre} ${noms} ${champs.tips} ${etapes}`);
   return cible.includes(q);
 }

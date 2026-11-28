@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formaterDuree, formaterDureeTotale, formaterQuantite } from "./format.ts";
+import { formaterDuree, formaterDureeTotale, formaterQuantite } from "../src/lib/format.ts";
 
 describe("formaterDuree", () => {
   it("renvoie un tiret pour zéro ou négatif", () => {

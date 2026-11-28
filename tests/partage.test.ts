@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { nomFichierRecette, recetteEnTexte } from "./partage.ts";
-import type { Recette } from "../types.ts";
+import { nomFichierRecette, recetteEnTexte } from "../src/lib/partage.ts";
+import { etape } from "./testutils.ts";
+import type { Recette } from "../src/types.ts";
 
 const r: Recette = {
   id: "r1",
@@ -9,8 +10,7 @@ const r: Recette = {
     { id: "i1", nom: "sucre", quantite: 150, unite: "g" },
     { id: "i2", nom: "sel", quantite: null, unite: "" },
   ],
-  etapes: ["Cuire la pâte.", "Garnir et enfourner."],
-  durees_etapes: [20, null],
+  etapes: [etape("Cuire la pâte.", null, 20), etape("Garnir et enfourner.")],
   difficulte: "moyen",
   categorie: "patisserie",
   duree_preparation: 40,
@@ -51,6 +51,27 @@ describe("recetteEnTexte", () => {
 
   it("retombe sur les portions de la recette sans argument", () => {
     expect(recetteEnTexte(r)).toContain("sucre — 150 g");
+  });
+
+  it("affiche un titre par groupe quand les étapes sont rangées", () => {
+    const groupee: Recette = {
+      ...r,
+      etapes: [
+        etape("Pétrir.", "La pâte"),
+        etape("Laisser lever.", "La pâte"),
+        etape("Étaler la farce.", "La farce"),
+        etape("Souffler."), // sans groupe : pas de titre
+      ],
+    };
+    const t = recetteEnTexte(groupee);
+    expect(t).toContain("La pâte :");
+    expect(t).toContain("La farce :");
+    expect(t).toContain("1. Pétrir.");
+    expect(t).toContain("2. Laisser lever.");
+    expect(t).toContain("3. Étaler la farce.");
+    expect(t).toContain("4. Souffler.");
+    // Un seul titre même pour deux étapes consécutives du même groupe.
+    expect(t.match(/La pâte :/g)).toHaveLength(1);
   });
 });
 

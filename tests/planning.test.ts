@@ -5,7 +5,7 @@ import {
   nettoyerPlanning,
   planningVide,
   retirerDuJour,
-} from "./planning.ts";
+} from "../src/lib/planning.ts";
 
 describe("planning", () => {
   it("ajoute sans doublon et retire (jour vide supprimé)", () => {

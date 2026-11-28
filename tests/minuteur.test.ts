@@ -1,29 +1,14 @@
 import { describe, it, expect } from "vitest";
-import { dureeEtape, formaterCompteARebours } from "./minuteur.ts";
-import type { Recette } from "../types.ts";
+import { dureeEtape, formaterCompteARebours } from "../src/lib/minuteur.ts";
+import { etape, recetteTest } from "./testutils.ts";
+import type { Recette } from "../src/types.ts";
 
-function recette(durees?: (number | null)[]): Recette {
-  return {
-    id: "r1",
-    titre: "Test",
+function recette(minuteurs?: (number | null)[]): Recette {
+  const textes = ["a", "b", "c"];
+  return recetteTest("r1", {
     ingredients: [],
-    etapes: ["a", "b", "c"],
-    ...(durees ? { durees_etapes: durees } : {}),
-    difficulte: "facile",
-    categorie: "plat",
-    duree_preparation: 5,
-    duree_cuisson: 0,
-    temps_repos: 0,
-    portions: 2,
-    tips: "",
-    note: 0,
-    favori: false,
-    source: "",
-    essais: 0,
-    derniere_fois: null,
-    cree_le: "",
-    modifie_le: "",
-  };
+    etapes: textes.map((t, i) => etape(t, null, minuteurs?.[i] ?? null)),
+  });
 }
 
 describe("dureeEtape", () => {

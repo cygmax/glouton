@@ -1,13 +1,14 @@
 import { describe, it, expect } from "vitest";
-import { fusionnerRecettes } from "./fusion.ts";
-import type { Recette } from "../types.ts";
+import { fusionnerRecettes } from "../src/lib/fusion.ts";
+import { etape } from "./testutils.ts";
+import type { Recette } from "../src/types.ts";
 
 function r(id: string, titre: string, modifieLe = "2026-01-01T00:00:00.000Z"): Recette {
   return {
     id,
     titre,
     ingredients: [{ id: "i1", nom: "eau", quantite: 1, unite: "l" }],
-    etapes: ["chauffer"],
+    etapes: [etape("chauffer")],
     difficulte: "facile",
     categorie: "plat",
     duree_preparation: 5,

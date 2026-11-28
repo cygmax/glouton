@@ -519,6 +519,45 @@ label {
   white-space: nowrap;
 }
 
+/* étapes rangées en groupes (un titre par bloc d'étapes consécutives).
+   Numérotation en compteur CSS explicite : les titres de groupe ne consomment
+   PAS de numéro (avec un <ol> classique, un <li> en list-style:none masqué
+   fait quand même avancer le compteur → trous dans la numérotation). */
+.etapes-liste {
+  list-style: none;
+  counter-reset: etape;
+  padding-left: 0;
+}
+
+.etapes-liste .etape-item {
+  counter-increment: etape;
+  position: relative;
+  padding-left: 26px;
+}
+
+.etapes-liste .etape-item::before {
+  content: counter(etape) ".";
+  position: absolute;
+  left: 0;
+  font-family: var(--serif);
+  font-weight: 600;
+  color: var(--encre-pale);
+}
+
+.etapes-liste .etape-groupe-titre {
+  margin: 16px 0 2px;
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--encre-pale);
+}
+
+.etapes-liste .etape-groupe-titre:first-child {
+  margin-top: 0;
+}
+
 /* ---------- partage ---------- */
 
 .partage {
@@ -620,27 +659,47 @@ label {
 
 .etape-ligne .etape-num {
   flex: 0 0 26px;
-  padding-top: 12px;
+  padding-top: 8px;
   font-family: var(--serif);
   font-weight: 600;
   color: var(--encre-pale);
   text-align: right;
 }
 
-.etape-ligne textarea {
+.etape-corps {
   flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.etape-haut {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.etape-groupe {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.9rem;
+  font-style: italic;
+}
+
+.etape-ligne textarea {
+  width: 100%;
   min-height: 62px;
 }
 
 .etape-min {
   flex: 0 0 64px;
-  min-height: 62px;
   text-align: center;
 }
 
 .etape-ligne .etape-boutons {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   gap: 4px;
 }
 
@@ -731,6 +790,18 @@ label {
   justify-content: center;
   padding: 24px 20px;
   overflow-y: auto;
+}
+
+.cuisine-groupe {
+  max-width: 760px;
+  margin: 0 auto 12px;
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--encre-pale);
+  text-align: center;
 }
 
 .cuisine-etape {
@@ -1355,6 +1426,14 @@ label {
   }
   .cuisine-etape {
     font-size: 1.45rem;
+  }
+  /* Formulaire : le champ « groupe » de l'étape prend toute la largeur,
+     minuteur + boutons passent en dessous. */
+  .etape-haut {
+    flex-wrap: wrap;
+  }
+  .etape-groupe {
+    flex: 1 1 100%;
   }
 }
 

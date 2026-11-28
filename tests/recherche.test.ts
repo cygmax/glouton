@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { normaliser, correspondRecherche } from "./recherche.ts";
+import { normaliser, correspondRecherche } from "../src/lib/recherche.ts";
+import { etape } from "./testutils.ts";
 
 describe("normaliser", () => {
   it("supprime les accents et passe en minuscules", () => {
@@ -18,7 +19,7 @@ describe("correspondRecherche", () => {
   const recette = {
     titre: "Bœuf bourguignon de mamie",
     ingredients: [{ nom: "carottes" }, { nom: "vin rouge" }],
-    etapes: ["Laisser mijoter 2 h 30 à feu très doux."],
+    etapes: [etape("Laisser mijoter 2 h 30 à feu très doux.")],
     tips: "Meilleur réchauffé.",
   };
 

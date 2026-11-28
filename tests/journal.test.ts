@@ -5,8 +5,9 @@ import {
   modifierEssai,
   retirerEssai,
   synchroniserDepuisRecettes,
-} from "./journal.ts";
-import type { Essai, Recette } from "../types.ts";
+} from "../src/lib/journal.ts";
+import type { Essai, Recette } from "../src/types.ts";
+import { etape } from "./testutils.ts";
 
 function essai(id: string, recetteId: string, date: string): Essai {
   return { id, recette_id: recetteId, date, commentaire: "" };
@@ -17,7 +18,7 @@ function recettePartielle(id: string, essais: number, derniereFois: string | nul
     id,
     titre: id,
     ingredients: [],
-    etapes: ["x"],
+    etapes: [etape("x")],
     difficulte: "facile",
     categorie: "plat",
     duree_preparation: 5,

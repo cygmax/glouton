@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { agregerCourses } from "./courses.ts";
-import type { Ingredient } from "../types.ts";
+import { agregerCourses } from "../src/lib/courses.ts";
+import type { Ingredient } from "../src/types.ts";
 
 function ing(nom: string, quantite: number | null, unite = ""): Ingredient {
   return { id: nom, nom, quantite, unite };

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { qrCheminSvg, qrMatrice, type Ecc } from "./qrcode.ts";
+import { qrCheminSvg, qrMatrice, type Ecc } from "../src/lib/qrcode.ts";
 import fixtures from "./qrcode.fixtures.json";
 
 // Les fixtures sont générées par la librairie de référence `qrcode` (Python) :

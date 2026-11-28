@@ -179,5 +179,5 @@ src/lib/  (recherche, portées, agrégation courses, tirages, formatage des dur�
 src/components/  (Carnet, CarteRecette, FicheRecette, FormulaireRecette,
                   ModeCuisine, ListeCourses, QuoiCeSoir, Reglages)
 src/data/demo.ts
-src/lib/*.test.ts   ← tests des fonctions pures
+tests/  ← tests vitest des fonctions pures de src/lib/ (un *.test.ts par module)
 ```

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   ArrowLeft,
   ChefHat,
@@ -273,14 +273,25 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
         </ul>
 
         <h3>Préparation</h3>
-        <ol>
+        <ol className="etapes-liste">
           {recette.etapes.map((etape, i) => {
             const d = dureeEtape(recette, i);
+            // Un groupe commence quand le titre change par rapport à l'étape
+            // précédente : les étapes consécutives de même groupe sont rangées
+            // sous ce titre (un seul niveau).
+            const debutGroupe =
+              etape.groupe != null &&
+              (i === 0 || recette.etapes[i - 1].groupe !== etape.groupe);
             return (
-              <li key={i}>
-                {etape}
-                {d !== null && <span className="duree-etape"> · ⏱ {formaterDuree(d)}</span>}
-              </li>
+              <Fragment key={etape.id || i}>
+                {debutGroupe && (
+                  <li className="etape-groupe-titre">{etape.groupe}</li>
+                )}
+                <li className="etape-item">
+                  {etape.texte}
+                  {d !== null && <span className="duree-etape"> · ⏱ {formaterDuree(d)}</span>}
+                </li>
+              </Fragment>
             );
           })}
         </ol>

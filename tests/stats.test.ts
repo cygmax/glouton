@@ -1,13 +1,14 @@
 import { describe, it, expect } from "vitest";
-import { calculerStats } from "./stats.ts";
-import type { Essai, Recette } from "../types.ts";
+import { calculerStats } from "../src/lib/stats.ts";
+import type { Essai, Recette } from "../src/types.ts";
+import { etape } from "./testutils.ts";
 
 function r(id: string, overrides: Partial<Recette>): Recette {
   return {
     id,
     titre: id,
     ingredients: [],
-    etapes: ["x"],
+    etapes: [etape("x")],
     difficulte: "facile",
     categorie: "plat",
     duree_preparation: 10,

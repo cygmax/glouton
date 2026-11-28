@@ -21,7 +21,14 @@ export function recetteEnTexte(r: Recette, portions?: number): string {
     ),
     "",
     "Préparation :",
-    ...r.etapes.map((e, i) => `${i + 1}. ${e}`),
+    ...r.etapes.flatMap((e, i) => {
+      const lignes: string[] = [];
+      if (e.groupe && (i === 0 || r.etapes[i - 1].groupe !== e.groupe)) {
+        lignes.push("", `${e.groupe} :`);
+      }
+      lignes.push(`${i + 1}. ${e.texte}`);
+      return lignes;
+    }),
   ];
   if (r.tips.trim() !== "") lignes.push("", `Astuce : ${r.tips.trim()}`);
   if (r.source.trim() !== "") lignes.push("", `Source : ${r.source.trim()}`);

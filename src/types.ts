@@ -19,14 +19,21 @@ export type Ingredient = {
   unite: string;
 };
 
+export type Etape = {
+  id: string;
+  texte: string;
+  /** Titre du groupe (ex. « La farce ») ; null = étape hors groupe.
+   *  Les étapes consécutives partageant le même titre forment un groupe. */
+  groupe: string | null;
+  /** Minuteur de l'étape en minutes ; null = pas de minuteur. */
+  minuteur: number | null;
+};
+
 export type Recette = {
   id: string;
   titre: string;
   ingredients: Ingredient[];
-  etapes: string[];
-  /** Durée de minuteur de chaque étape, en minutes, parallèle à `etapes`
-   *  (null = pas de minuteur). Optionnel : absent des anciennes recettes. */
-  durees_etapes?: (number | null)[];
+  etapes: Etape[];
   difficulte: Difficulte;
   categorie: Categorie;
   duree_preparation: number;

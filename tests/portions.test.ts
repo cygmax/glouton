@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { arrondiLisible, miseEchelle } from "./portions.ts";
+import { arrondiLisible, miseEchelle } from "../src/lib/portions.ts";
 
 describe("arrondiLisible", () => {
   it("arrondit les grosses quantités à l'unité", () => {

@@ -2,7 +2,7 @@ import type { Recette } from "../types.ts";
 
 /** Durée de minuteur d'une étape, en minutes (null = pas de minuteur). */
 export function dureeEtape(r: Recette, index: number): number | null {
-  const d = r.durees_etapes?.[index];
+  const d = r.etapes[index]?.minuteur;
   return typeof d === "number" && Number.isFinite(d) && d > 0 ? d : null;
 }
 

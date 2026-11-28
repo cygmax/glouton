@@ -6,7 +6,7 @@ import {
   formaterJourCourt,
   isoLocal,
   lundiDeLaSemaine,
-} from "./dates.ts";
+} from "../src/lib/dates.ts";
 
 describe("isoLocal / depuisISO", () => {
   it("roundtrip en heure locale", () => {

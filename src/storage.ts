@@ -1,8 +1,10 @@
-import type { Categorie, Difficulte, Ingredient, Recette } from "./types.ts";
+import type { Categorie, Difficulte, Etape, Ingredient, Recette } from "./types.ts";
 import { CATEGORIES, DIFFICULTES } from "./types.ts";
 import { recettesDemo } from "./data/demo.ts";
 
-const CLE = "glouton.recettes.v1";
+const CLE = "glouton.recettes.v2";
+/** Ancienne clé (avant les étapes groupées) : lue une fois, migrée, posée en v2. */
+const CLE_ANCIENNE = "glouton.recettes.v1";
 
 /** Clés localStorage des modules UI (courses, planning, journal). */
 export const CLE_CHOISIES = "glouton.courses.choisies.v1";
@@ -67,21 +69,64 @@ export function nouvelIdIngredient(): string {
   return `i-${Math.floor(Math.random() * 1e9).toString(36)}`;
 }
 
+/** Ancien format de recette : `etapes` en chaînes + `durees_etapes` parallèle. */
+type RecetteAncienne = Omit<Recette, "etapes"> & {
+  etapes: unknown;
+  durees_etapes?: (number | null)[];
+};
+
+/** Convertit une recette de l'ancien format (étapes en texte brut) vers `Etape[]`. */
+function migrerRecette(r: RecetteAncienne): Recette {
+  if (!Array.isArray(r.etapes) || !r.etapes.every((e) => typeof e === "string")) {
+    return r as unknown as Recette;
+  }
+  const durees = Array.isArray(r.durees_etapes) ? r.durees_etapes : [];
+  const etapes: Etape[] = (r.etapes as string[]).map((texte, i) => {
+    const d = durees[i];
+    return {
+      id: nouvelId(),
+      texte,
+      groupe: null,
+      minuteur: typeof d === "number" && d > 0 ? d : null,
+    };
+  });
+  const copie: Record<string, unknown> = { ...r };
+  delete copie.etapes;
+  delete copie.durees_etapes;
+  return { ...(copie as unknown as Omit<Recette, "etapes">), etapes };
+}
+
 /**
  * Lit le JSON stocké en distinguant trois cas : « absent » (premier lancement),
  * « corrompu » (clé présente mais illisible) et « ok ». Ne jamais confondre
  * absent et corrompu : une valeur corrompue ne doit pas être écrasée.
+ * L'ancienne clé v1 est lue en repli et migrée.
  */
-function lireBrut(): { statut: "absent" | "corrompu" | "ok"; recettes: Recette[] } {
-  const brut = localStorage.getItem(CLE);
-  if (brut === null) return { statut: "absent", recettes: [] };
+function lireBrut(): {
+  statut: "absent" | "corrompu" | "ok";
+  recettes: Recette[];
+  depuisAncienne: boolean;
+} {
+  let brut = localStorage.getItem(CLE);
+  let depuisAncienne = false;
+  if (brut === null) {
+    brut = localStorage.getItem(CLE_ANCIENNE);
+    depuisAncienne = brut !== null;
+  }
+  if (brut === null) return { statut: "absent", recettes: [], depuisAncienne: false };
   try {
     const data = JSON.parse(brut);
-    if (Array.isArray(data)) return { statut: "ok", recettes: data as Recette[] };
+    if (Array.isArray(data)) {
+      return {
+        statut: "ok",
+        recettes: (data as RecetteAncienne[]).map(migrerRecette),
+        depuisAncienne,
+      };
+    }
   } catch {
     // JSON illisible
   }
-  return { statut: "corrompu", recettes: [] };
+  return { statut: "corrompu", recettes: [], depuisAncienne: false };
 }
 
 function ecrire(recettes: Recette[]): void {
@@ -111,6 +156,7 @@ export function creerDepotLocalStorage(): Depot {
     } else {
       // Liste valide, même vide : un carnet volontairement vidé reste vide.
       cache = lu.recettes;
+      if (lu.depuisAncienne) ecrire(cache); // pose la clé v2 migrée
     }
     return cache;
   }
@@ -183,7 +229,7 @@ const TAILLE_MAX_IMPORT = 5_000_000; // 5 Mo
  */
 export function exporterJSON(recettes: Recette[]): string {
   return JSON.stringify(
-    { version: 1, exporte_le: new Date().toISOString(), recettes },
+    { version: 2, exporte_le: new Date().toISOString(), recettes },
     null,
     2,
   );
@@ -226,10 +272,38 @@ function validerRecette(r: unknown, i: number): Recette {
     };
   });
   if (ingredients.length === 0) throw new Error(`${p} : au moins un ingrédient est requis.`);
-  if (!Array.isArray(o.etapes) || !o.etapes.every((e) => typeof e === "string")) {
+  // Étapes : accepte le format v2 (Etape[]) et l'ancien v1 (string[] + durees_etapes).
+  const brutes = o.etapes;
+  let etapes: Etape[];
+  if (Array.isArray(brutes) && brutes.every((e) => typeof e === "string")) {
+    const durees = Array.isArray(o.durees_etapes) ? o.durees_etapes : [];
+    etapes = (brutes as string[]).map((texte, i) => {
+      const d = durees[i];
+      return {
+        id: nouvelId(),
+        texte: texte.trim(),
+        groupe: null,
+        minuteur: typeof d === "number" && d > 0 ? Math.floor(d) : null,
+      };
+    });
+  } else if (
+    Array.isArray(brutes) &&
+    brutes.every((e) => typeof e === "object" && e !== null && typeof (e as Etape).texte === "string")
+  ) {
+    etapes = brutes.map((e) => {
+      const g = e as Record<string, unknown>;
+      const min = g.minuteur;
+      return {
+        id: typeof g.id === "string" && g.id !== "" ? g.id : nouvelId(),
+        texte: (g.texte as string).trim(),
+        groupe: typeof g.groupe === "string" && g.groupe.trim() !== "" ? g.groupe.trim() : null,
+        minuteur: typeof min === "number" && min > 0 ? Math.floor(min) : null,
+      };
+    });
+  } else {
     throw new Error(`${p} : liste d'étapes manquante.`);
   }
-  const etapes = (o.etapes as string[]).map((e) => e.trim()).filter((e) => e !== "");
+  etapes = etapes.filter((e) => e.texte !== "");
   if (etapes.length === 0) throw new Error(`${p} : au moins une étape est requise.`);
   if (typeof o.categorie !== "string" || !CATEGORIES.some((c) => c.value === o.categorie)) {
     throw new Error(`${p} : catégorie inconnue.`);
@@ -244,9 +318,6 @@ function validerRecette(r: unknown, i: number): Recette {
     titre: o.titre.trim(),
     ingredients,
     etapes,
-    durees_etapes: Array.isArray(o.durees_etapes)
-      ? o.durees_etapes.map((d) => (estNombre(d) && d > 0 ? Math.floor(d) : null))
-      : undefined,
     categorie: o.categorie as Categorie,
     difficulte: o.difficulte as Difficulte,
     duree_preparation: duree(o.duree_preparation),
@@ -289,7 +360,8 @@ export function importerJSON(texte: string): Recette[] {
     Array.isArray((data as { recettes?: unknown }).recettes)
   ) {
     const version = (data as { version?: unknown }).version;
-    if (version !== undefined && version !== 1) {
+    // v1 = étapes en texte brut, v2 = étapes groupées (Etape[]).
+    if (version !== undefined && version !== 1 && version !== 2) {
       throw new Error(`Version de sauvegarde inconnue (${String(version)}).`);
     }
     liste = (data as { recettes: unknown[] }).recettes;

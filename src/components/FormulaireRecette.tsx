@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Categorie, Difficulte, Ingredient, Recette } from "../types.ts";
+import type { Categorie, Difficulte, Etape, Ingredient, Recette } from "../types.ts";
 import { CATEGORIES, DIFFICULTES, UNITES } from "../types.ts";
 import { nouvelId, nouvelIdIngredient } from "../storage.ts";
 
@@ -35,6 +35,8 @@ function brouillonVide(): BrouillonIngredient {
 type BrouillonEtape = {
   cle: string;
   texte: string;
+  /** titre du groupe ("" = pas de groupe) */
+  groupe: string;
   /** minutes, en texte ("" = pas de minuteur) */
   minuteur: string;
 };
@@ -62,13 +64,13 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
   );
   const [etapes, setEtapes] = useState<BrouillonEtape[]>(
     initiale && initiale.etapes.length > 0
-      ? initiale.etapes.map((texte, i) => ({
-          cle: nouvelId(),
-          texte,
-          minuteur:
-            initiale.durees_etapes?.[i] != null ? String(initiale.durees_etapes[i]) : "",
+      ? initiale.etapes.map((e) => ({
+          cle: e.id || nouvelId(),
+          texte: e.texte,
+          groupe: e.groupe ?? "",
+          minuteur: e.minuteur != null ? String(e.minuteur) : "",
         }))
-      : [{ cle: nouvelId(), texte: "", minuteur: "" }],
+      : [{ cle: nouvelId(), texte: "", groupe: "", minuteur: "" }],
   );
 
   const [erreur, setErreur] = useState("");
@@ -91,12 +93,26 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
     setEtapes((liste) => liste.map((e) => (e.cle === cle ? { ...e, texte: valeur } : e)));
   }
 
+  function majGroupeEtape(cle: string, valeur: string) {
+    setEtapes((liste) => liste.map((e) => (e.cle === cle ? { ...e, groupe: valeur } : e)));
+  }
+
   function majDureeEtape(cle: string, valeur: string) {
     setEtapes((liste) => liste.map((e) => (e.cle === cle ? { ...e, minuteur: valeur } : e)));
   }
 
   function ajouterEtape() {
-    setEtapes((liste) => [...liste, { cle: nouvelId(), texte: "", minuteur: "" }]);
+    setEtapes((liste) => [
+      ...liste,
+      // Une nouvelle étape hérite du groupe de la précédente : pratique pour
+      // remplir un groupe d'un bloc (la pâte, la farce, la mise en forme…).
+      {
+        cle: nouvelId(),
+        texte: "",
+        groupe: liste.length > 0 ? liste[liste.length - 1].groupe : "",
+        minuteur: "",
+      },
+    ]);
   }
 
   function retirerEtape(cle: string) {
@@ -146,7 +162,18 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
       setErreur("Il faut au moins un ingrédient.");
       return;
     }
-    const etapesRetenues = etapes.map((e) => e.texte.trim()).filter((e) => e !== "");
+    const etapesRetenues: Etape[] = etapes
+      .filter((e) => e.texte.trim() !== "")
+      .map((e) => {
+        const groupe = e.groupe.trim();
+        const m = nombre(e.minuteur);
+        return {
+          id: e.cle,
+          texte: e.texte.trim(),
+          groupe: groupe === "" ? null : groupe,
+          minuteur: m > 0 ? Math.min(999, Math.floor(m)) : null,
+        };
+      });
     if (etapesRetenues.length === 0) {
       setErreur("Il faut au moins une étape.");
       return;
@@ -159,10 +186,6 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
       titre: titre.trim(),
       ingredients: ingredientsRetenus,
       etapes: etapesRetenues,
-      durees_etapes: etapes.map((e) => {
-        const m = nombre(e.minuteur);
-        return m > 0 ? Math.min(999, Math.floor(m)) : null;
-      }),
       difficulte,
       categorie,
       duree_preparation: nombre(preparation),
@@ -367,59 +390,71 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
       </div>
 
       <div className="champ">
-        <label>Étapes * — dans l'ordre</label>
+        <label>Étapes * — dans l'ordre (le groupe range les étapes consécutives sous un même titre)</label>
         {etapes.map((etape, i) => (
           <div className="etape-ligne" key={etape.cle}>
             <span className="etape-num">{i + 1}.</span>
-            <textarea
-              value={etape.texte}
-              placeholder="Préchauffer le four à 180 °C."
-              aria-label={`Étape ${i + 1}`}
-              onChange={(e) => majEtape(etape.cle, e.target.value)}
-            />
-            <input
-              className="etape-min"
-              type="number"
-              min={0}
-              max={999}
-              value={etape.minuteur}
-              placeholder="⏱"
-              title="Minuteur de cette étape (minutes)"
-              aria-label={`Minuteur de l'étape ${i + 1} en minutes`}
-              onChange={(e) => majDureeEtape(etape.cle, e.target.value)}
-            />
-            <span className="etape-boutons">
-              <button
-                type="button"
-                className="bouton-mini"
-                aria-label={`Monter l'étape ${i + 1}`}
-                title="Monter"
-                disabled={i === 0}
-                onClick={() => deplacerEtape(i, -1)}
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                className="bouton-mini"
-                aria-label={`Descendre l'étape ${i + 1}`}
-                title="Descendre"
-                disabled={i === etapes.length - 1}
-                onClick={() => deplacerEtape(i, 1)}
-              >
-                ↓
-              </button>
-              <button
-                type="button"
-                className="bouton-mini"
-                aria-label={`Supprimer l'étape ${i + 1}`}
-                title="Supprimer"
-                disabled={etapes.length <= 1}
-                onClick={() => retirerEtape(etape.cle)}
-              >
-                ✕
-              </button>
-            </span>
+            <div className="etape-corps">
+              <div className="etape-haut">
+                <input
+                  className="etape-groupe"
+                  type="text"
+                  value={etape.groupe}
+                  placeholder="Groupe (ex : la pâte) — vide = sans groupe"
+                  aria-label={`Groupe de l'étape ${i + 1}`}
+                  onChange={(e) => majGroupeEtape(etape.cle, e.target.value)}
+                />
+                <input
+                  className="etape-min"
+                  type="number"
+                  min={0}
+                  max={999}
+                  value={etape.minuteur}
+                  placeholder="min"
+                  title="Minuteur de cette étape (minutes)"
+                  aria-label={`Minuteur de l'étape ${i + 1} en minutes`}
+                  onChange={(e) => majDureeEtape(etape.cle, e.target.value)}
+                />
+                <span className="etape-boutons">
+                  <button
+                    type="button"
+                    className="bouton-mini"
+                    aria-label={`Monter l'étape ${i + 1}`}
+                    title="Monter"
+                    disabled={i === 0}
+                    onClick={() => deplacerEtape(i, -1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="bouton-mini"
+                    aria-label={`Descendre l'étape ${i + 1}`}
+                    title="Descendre"
+                    disabled={i === etapes.length - 1}
+                    onClick={() => deplacerEtape(i, 1)}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    className="bouton-mini"
+                    aria-label={`Supprimer l'étape ${i + 1}`}
+                    title="Supprimer"
+                    disabled={etapes.length <= 1}
+                    onClick={() => retirerEtape(etape.cle)}
+                  >
+                    ✕
+                  </button>
+                </span>
+              </div>
+              <textarea
+                value={etape.texte}
+                placeholder="Préchauffer le four à 180 °C."
+                aria-label={`Étape ${i + 1}`}
+                onChange={(e) => majEtape(etape.cle, e.target.value)}
+              />
+            </div>
           </div>
         ))}
         <button type="button" className="bouton" onClick={ajouterEtape}>
