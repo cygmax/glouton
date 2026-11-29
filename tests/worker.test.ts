@@ -4,10 +4,10 @@ import { hacherMotDePasse, signerSession } from "../cloudflare/acces.ts";
 import { exporterJSON } from "../src/storage.ts";
 import { recetteTest } from "./testutils.ts";
 
-/** D1 en mémoire : une table `sauvegarde` à une ligne + une table `acces` (hash du mot de passe). */
+/** D1 en mémoire : une table `sauvegarde` à une ligne + une table `comptes` (nom → hash). */
 function dbMemoire() {
   let ligne: { json: string; modifie_le: string } | null = null;
-  let hashAcces: string | null = null;
+  const comptes = new Map<string, string>();
   function statement(sql: string, args: unknown[]): StatementD1 {
     return {
       bind(...a: unknown[]) {
@@ -17,8 +17,13 @@ function dbMemoire() {
         if (sql.startsWith("SELECT json FROM sauvegarde")) {
           return (ligne ? { json: ligne.json } : null) as T;
         }
-        if (sql.startsWith("SELECT hash FROM acces")) {
-          return (hashAcces ? { hash: hashAcces } : null) as T;
+        if (sql.startsWith("SELECT nom FROM comptes LIMIT 1")) {
+          const premier = comptes.keys().next();
+          return (premier.done ? null : { nom: premier.value }) as T;
+        }
+        if (sql.startsWith("SELECT hash FROM comptes WHERE nom")) {
+          const hash = comptes.get(String(args[0]).toLowerCase());
+          return (hash ? { hash } : null) as T;
         }
         return null;
       },
@@ -37,8 +42,8 @@ function dbMemoire() {
       return statement(sql, []);
     },
     _ligne: () => ligne,
-    _definirHash: (h: string | null) => {
-      hashAcces = h;
+    _definirCompte: (nom: string, hash: string) => {
+      comptes.set(nom.toLowerCase(), hash);
     },
   };
 }
@@ -193,13 +198,14 @@ describe("Worker — assets", () => {
   });
 });
 
-describe("Worker — verrou par mot de passe (session signée)", () => {
+describe("Worker — verrou par comptes (session signée)", () => {
+  const USER = "alice";
   const MDP = "mot-de-passe-de-test";
 
-  /** Env avec un hash de mot de passe posé en D1 (verrou actif). Clé de session = ACCES_CODE. */
+  /** Env avec un compte posé en D1 (verrou actif). Clé de session = ACCES_CODE. */
   async function envVerrouille(extra: Partial<Env> = {}): Promise<Env> {
     const db = dbMemoire();
-    db._definirHash(await hacherMotDePasse(MDP));
+    db._definirCompte(USER, await hacherMotDePasse(MDP));
     return {
       DB: db,
       ACCES_CODE: "code-secret",
@@ -216,25 +222,30 @@ describe("Worker — verrou par mot de passe (session signée)", () => {
     return sc!.split(";")[0];
   }
 
-  function connexion(mdp: string, e: Env): Promise<Response> {
+  function connexion(utilisateur: string, mdp: string, e: Env): Promise<Response> {
     return requete(
       "/api/connexion",
-      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mot_de_passe: mdp }) },
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ utilisateur, mot_de_passe: mdp }),
+      },
       e,
     );
   }
 
-  it("sans mot de passe posé en D1, le site reste ouvert (rétrocompatible)", async () => {
+  it("sans compte posé en D1, le site reste ouvert (rétrocompatible)", async () => {
     expect((await requete("/")).status).toBe(200);
     expect((await requete("/api/recettes", { headers: CODE })).status).toBe(200);
   });
 
-  it("verrou actif : GET / sans cookie → 401 + page de connexion HTML", async () => {
+  it("verrou actif : GET / sans cookie → 401 + page de connexion HTML (utilisateur + mot de passe)", async () => {
     const e = await envVerrouille();
     const res = await requete("/", {}, e);
     expect(res.status).toBe(401);
     expect(res.headers.get("content-type")).toContain("text/html");
     const html = await res.text();
+    expect(html).toContain("Nom d'utilisateur");
     expect(html).toContain("Mot de passe");
     expect(html).toContain("/api/connexion");
   });
@@ -247,18 +258,32 @@ describe("Worker — verrou par mot de passe (session signée)", () => {
     expect((await requete("/api/recettes", { method: "OPTIONS" }, e)).status).toBe(204);
   });
 
-  it("POST /api/connexion : mauvais mot de passe → 401 ; bon → 200 + cookie signé", async () => {
+  it("POST /api/connexion : mauvais mot de passe → 401 ; bon couple → 200 + cookie signé", async () => {
     const e = await envVerrouille();
-    expect((await connexion("faux", e)).status).toBe(401);
-    const bon = await connexion(MDP, e);
+    expect((await connexion(USER, "faux", e)).status).toBe(401);
+    const bon = await connexion(USER, MDP, e);
     expect(bon.status).toBe(200);
     expect(cookieDe(bon)).toMatch(/^glouton_session=\d+\.[0-9a-f]{64}$/);
     expect(bon.headers.get("set-cookie")).toContain("HttpOnly");
   });
 
+  it("utilisateur inconnu → 401 avec le même message que mauvais mot de passe", async () => {
+    const e = await envVerrouille();
+    const inconnu = await connexion("bob", MDP, e);
+    const fauxMdp = await connexion(USER, "faux", e);
+    expect(inconnu.status).toBe(401);
+    expect(fauxMdp.status).toBe(401);
+    expect(await inconnu.json()).toEqual(await fauxMdp.json());
+  });
+
+  it("le nom d'utilisateur est insensible à la casse", async () => {
+    const e = await envVerrouille();
+    expect((await connexion("ALICE", MDP, e)).status).toBe(200);
+  });
+
   it("le cookie de session ouvre le site et l'API sans x-glouton-code", async () => {
     const e = await envVerrouille();
-    const cookie = cookieDe(await connexion(MDP, e));
+    const cookie = cookieDe(await connexion(USER, MDP, e));
     expect((await requete("/", { headers: { cookie } }, e)).status).toBe(200);
     expect((await requete("/api/recettes", { headers: { cookie } }, e)).status).toBe(200);
   });
@@ -283,13 +308,13 @@ describe("Worker — verrou par mot de passe (session signée)", () => {
     expect((await requete("/", { headers: { cookie: `glouton_session=${autre}` } }, e)).status).toBe(401);
   });
 
-  it("sans hash en D1, POST /api/connexion → 503 explicite", async () => {
-    const res = await connexion("x", env());
+  it("sans compte en D1, POST /api/connexion → 503 explicite", async () => {
+    const res = await connexion(USER, "x", env());
     expect(res.status).toBe(503);
-    expect(await res.json()).toMatchObject({ erreur: expect.stringContaining("definir-mot-de-passe") });
+    expect(await res.json()).toMatchObject({ erreur: expect.stringContaining("ajouter-compte") });
   });
 
-  it("POST /api/connexion sans mot_de_passe → 400 ; JSON invalide → 400", async () => {
+  it("POST /api/connexion sans champ → 400 ; JSON invalide → 400", async () => {
     const e = await envVerrouille();
     const sansChamp = await requete(
       "/api/connexion",

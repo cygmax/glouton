@@ -14,13 +14,15 @@
  * routes /api/* (sauf /api/sante et /api/connexion) exigent l'en-tête
  * `x-glouton-code`.
  *
- * Verrou « credentials » (optionnel) : dès qu'un mot de passe est posé en D1
- * (table `acces`, via cloudflare/definir-mot-de-passe.ts), tout le site et toute
- * l'API exigent une session — cookie `glouton_session` signé en HMAC-SHA-256
- * avec le secret SESSION_SECRET (voir cloudflare/acces.ts). La page de connexion
- * est servie par le Worker :
- *   POST /api/connexion    { "mot_de_passe": "..." } → pose le cookie (30 jours)
+ * Verrou « comptes » (optionnel) : dès qu'un compte est posé en D1 (table
+ * `comptes`, via cloudflare/ajouter-compte.ts : nom d'utilisateur + hash PBKDF2
+ * du mot de passe), tout le site et toute l'API exigent une session — cookie
+ * `glouton_session` signé en HMAC-SHA-256 avec le secret SESSION_SECRET (voir
+ * cloudflare/acces.ts). La page de connexion (utilisateur + mot de passe) est
+ * servie par le Worker :
+ *   POST /api/connexion    { "utilisateur": "...", "mot_de_passe": "..." } → cookie (30 jours)
  *   POST /api/deconnexion  → expire le cookie
+ * Seuls les utilisateurs référencés dans `comptes` peuvent se connecter.
  * /api/sante reste public (sonde) ; l'en-tête x-glouton-code reste accepté sur
  * l'API, notamment pour la synchro depuis la version fichier unique (file://).
  *
@@ -90,14 +92,14 @@ async function assurerSchema(env: Env): Promise<void> {
     "CREATE TABLE IF NOT EXISTS sauvegarde (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, modifie_le TEXT NOT NULL)",
   ).run();
   await env.DB.prepare(
-    "CREATE TABLE IF NOT EXISTS acces (id INTEGER PRIMARY KEY CHECK (id = 1), hash TEXT NOT NULL, mis_a_jour_le TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS comptes (nom TEXT PRIMARY KEY COLLATE NOCASE, hash TEXT NOT NULL, mis_a_jour_le TEXT NOT NULL)",
   ).run();
 }
 
-/** Le verrou est actif dès qu'un hash de mot de passe est posé en D1. */
+/** Le verrou est actif dès qu'au moins un compte est référencé en D1. */
 async function verrouActif(env: Env): Promise<boolean> {
   await assurerSchema(env);
-  const ligne = await env.DB.prepare("SELECT hash FROM acces WHERE id = 1").first<{ hash: string }>();
+  const ligne = await env.DB.prepare("SELECT nom FROM comptes LIMIT 1").first<{ nom: string }>();
   return ligne !== null;
 }
 
@@ -172,7 +174,7 @@ async function autorise(request: Request, env: Env): Promise<boolean> {
   return false;
 }
 
-/** POST /api/connexion : vérifie le mot de passe (hash PBKDF2 en D1) et pose le cookie signé. */
+/** POST /api/connexion : vérifie le couple utilisateur/mot de passe (hash PBKDF2 en D1) et pose le cookie signé. */
 async function gererConnexion(request: Request, env: Env): Promise<Response> {
   let corps: unknown;
   try {
@@ -180,23 +182,31 @@ async function gererConnexion(request: Request, env: Env): Promise<Response> {
   } catch {
     return json({ erreur: "JSON invalide." }, 400);
   }
+  const utilisateur = (corps as { utilisateur?: unknown } | null)?.utilisateur;
   const mdp = (corps as { mot_de_passe?: unknown } | null)?.mot_de_passe;
+  if (typeof utilisateur !== "string" || utilisateur.trim() === "") {
+    return json({ erreur: "Champ « utilisateur » requis." }, 400);
+  }
   if (typeof mdp !== "string" || mdp === "") {
     return json({ erreur: "Champ « mot_de_passe » requis." }, 400);
   }
   await assurerSchema(env);
-  const ligne = await env.DB.prepare("SELECT hash FROM acces WHERE id = 1").first<{ hash: string }>();
-  if (!ligne) {
+  if (!(await verrouActif(env))) {
     return json(
       {
         erreur:
-          "Aucun mot de passe n'est défini côté serveur : lance `deno run -A cloudflare/definir-mot-de-passe.ts` puis applique la commande wrangler affichée.",
+          "Aucun compte n'est défini côté serveur : lance `deno run -A cloudflare/ajouter-compte.ts` puis applique la commande wrangler affichée.",
       },
       503,
     );
   }
-  if (!(await verifierMotDePasse(mdp, ligne.hash))) {
-    return json({ erreur: "Mot de passe incorrect." }, 401);
+  const ligne = await env.DB.prepare("SELECT hash FROM comptes WHERE nom = ? COLLATE NOCASE")
+    .bind(utilisateur.trim())
+    .first<{ hash: string }>();
+  // Message identique pour « utilisateur inconnu » et « mauvais mot de passe » :
+  // ne pas révéler quels noms sont référencés.
+  if (!ligne || !(await verifierMotDePasse(mdp, ligne.hash))) {
+    return json({ erreur: "Utilisateur inconnu ou mot de passe incorrect." }, 401);
   }
   const expireLe = Math.floor((Date.now() + DUREE_SESSION_MS) / 1000);
   const valeur = await signerSession(cleSession(env), expireLe);
@@ -237,10 +247,12 @@ button { width: 100%; min-height: 44px; padding: .6rem; font-size: 1rem; backgro
 <body>
 <main class="carte">
   <h1>Glouton</h1>
-  <p>Ce carnet est privé. Entrez le mot de passe.</p>
+  <p>Ce carnet est privé. Connectez-vous avec un compte autorisé.</p>
   <form id="f">
+    <label for="user">Nom d'utilisateur</label>
+    <input id="user" type="text" autocomplete="username" required autofocus>
     <label for="mdp">Mot de passe</label>
-    <input id="mdp" type="password" autocomplete="current-password" required autofocus>
+    <input id="mdp" type="password" autocomplete="current-password" required>
     <button type="submit">Se connecter</button>
   </form>
   <p id="err" role="alert" hidden></p>
@@ -253,7 +265,10 @@ document.getElementById("f").addEventListener("submit", function (e) {
   fetch("/api/connexion", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ mot_de_passe: document.getElementById("mdp").value })
+    body: JSON.stringify({
+      utilisateur: document.getElementById("user").value,
+      mot_de_passe: document.getElementById("mdp").value
+    })
   }).then(function (res) {
     if (res.ok) { location.reload(); return; }
     res.json().catch(function () { return null; }).then(function (data) {
