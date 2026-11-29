@@ -295,8 +295,42 @@ label {
   min-width: 130px;
 }
 
-.barre .ajouter {
-  flex: 0 0 auto;
+/* Écran d'accueil : le « + » flotte en bas à droite, visible en permanence. */
+.carnet-vue {
+  padding-bottom: 84px; /* le FAB ne masque pas la dernière carte */
+}
+
+.fab {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 30;
+  width: 56px;
+  height: 56px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-plein);
+  background: var(--rouille);
+  border: 1px solid var(--rouille);
+  color: var(--texte-sur-accent);
+  box-shadow: var(--ombre);
+  text-decoration: none;
+}
+
+.fab:hover {
+  background: var(--rouille-fonce);
+  border-color: var(--rouille-fonce);
+}
+
+.fab:focus-visible {
+  outline: 2px solid var(--rouille-clair);
+  outline-offset: 2px;
+}
+
+.fab .btn-icone {
+  width: 26px;
+  height: 26px;
 }
 
 .section-titre {
@@ -1497,6 +1531,7 @@ label {
   .nav,
   .bouton,
   .bouton-mini,
+  .fab,
   .cuisine {
     display: none !important;
   }

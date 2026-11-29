@@ -75,7 +75,7 @@ export function Carnet({ recettes }: Props) {
   const favoris = recettes.filter((r) => r.favori);
 
   return (
-    <>
+    <div className="carnet-vue">
       <div className="barre">
         <input
           className="recherche"
@@ -116,10 +116,6 @@ export function Carnet({ recettes }: Props) {
             </option>
           ))}
         </select>
-        <a className="bouton principal ajouter" href="#/nouveau">
-          <Plus className="btn-icone" aria-hidden="true" />
-          <span className="btn-texte">Ajouter une recette</span>
-        </a>
       </div>
 
       {favoris.length > 0 && !filtresActifs && (
@@ -140,7 +136,7 @@ export function Carnet({ recettes }: Props) {
       {filtres.length === 0 ? (
         <p className="vide">
           {recettes.length === 0
-            ? "Le carnet est vide : ajoute ta première recette."
+            ? "Le carnet est vide : ajoute ta première recette avec le bouton + en bas à droite."
             : "Aucune recette ne correspond à cette recherche."}
         </p>
       ) : (
@@ -150,7 +146,11 @@ export function Carnet({ recettes }: Props) {
           ))}
         </div>
       )}
-    </>
+
+      <a className="fab" href="#/nouveau" aria-label="Ajouter une recette" title="Ajouter une recette">
+        <Plus className="btn-icone" aria-hidden="true" />
+      </a>
+    </div>
   );
 }
 
