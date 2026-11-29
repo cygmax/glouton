@@ -65,7 +65,7 @@ vitest.config.ts         ← config des tests uniquement (include: tests/**/*.te
 vite.config.file.ts      ← config du fichier unique : format iife, outDir dist-file
 src/
 ├── main.tsx             ← point d'entrée : init Keycloak (login-required, contexte hébergé) puis monte <App/>
-├── keycloak.ts          ← instance keycloak-js (url/realm/clientId)
+├── keycloak.ts          ← instance keycloak-js (url/realm/clientId) + estContexteLocal() + deconnecter()
 ├── App.tsx              ← état de navigation local (useState), header/nav/footer, rend la vue active
 ├── styles.css           ← thème « carnet » en CSS pur : variables :root (crème/rouille), mobile-first,
 │                           @media print pour la fiche. Aucun framework CSS.
@@ -83,7 +83,7 @@ src/
     ├── CookingMode.tsx      ← plein écran, étape par étape, Wake Lock avec repli silencieux
     ├── ShoppingList.tsx     ← agrégation + cases « acheté » persistantes
     ├── WhatTonight.tsx      ← tirage avec explication
-    └── Settings.tsx         ← export / import JSON du carnet complet
+    └── Settings.tsx         ← export / import JSON + déconnexion Keycloak (bouton « Se déconnecter », contexte hébergé seulement)
 tests/                   ← tests vitest, un *.test.ts par module de src/lib/
 ├── testutils.ts         ← fabriques step() / recipeTest()
 ├── qrcode.fixtures.json ← QR générés par la lib Python `qrcode` (référence)
@@ -103,7 +103,7 @@ Flux de données : `App.tsx` détient la liste des recettes via le `Store` (`sto
 
 ## Conventions du projet
 
-- **Code en anglais, UI et commentaires en français** : noms de fichiers, fonctions, variables, types, composants, props, clés de schéma (localStorage, D1, enveloppes JSON, routes API/hash) en **anglais** ; textes affichés à l'utilisateur et commentaires en français. Le nom de l'app (`glouton`, préfixe des clés localStorage, en-tête `x-glouton-code`, base D1) reste tel quel. Champs du modèle stocké en **snake_case anglais** (`prep_time`, `last_made_at`, `created_at`) ; identifiants JS en camelCase. Les anciennes valeurs françaises des données (champs v1/v2, enum `plat`/`facile`, clés `glouton.recettes.v2`) sont relues et migrées à la volée (`migrateLegacyFields` dans `storage.ts`, alias `LEGACY_CATEGORY`/`LEGACY_DIFFICULTY` dans `types.ts`, repli de clés dans `migrateLegacyKeys`).
+- **Code en anglais, UI et commentaires en français** — règle absolue, y compris pour le nouveau code (helpers, scripts, tests, composants) : noms de fichiers, fonctions, variables, types, composants, props, clés de schéma (localStorage, D1, enveloppes JSON, routes API/hash) en **anglais** (camelCase en JS, snake_case dans les données stockées) ; seuls les textes affichés à l'utilisateur, les commentaires et les classes CSS restent en français. Aucun identifiant français, même provisoire. Le nom de l'app (`glouton`, préfixe des clés localStorage, en-tête `x-glouton-code`, base D1) reste tel quel. Champs du modèle stocké en **snake_case anglais** (`prep_time`, `last_made_at`, `created_at`) ; identifiants JS en camelCase. Les anciennes valeurs françaises des données (champs v1/v2, enum `plat`/`facile`, clés `glouton.recettes.v2`) sont relues et migrées à la volée (`migrateLegacyFields` dans `storage.ts`, alias `LEGACY_CATEGORY`/`LEGACY_DIFFICULTY` dans `types.ts`, repli de clés dans `migrateLegacyKeys`).
 - **Imports avec extension** : `import … from "./types.ts"` / `"./App.tsx"` (`allowImportingTsExtensions: true`). Toujours `import type` pour les types (`verbatimModuleSyntax`).
 - **TypeScript strict** : `noUnusedLocals`, `noUnusedParameters`, `strict`. Aucun `enum` (préférer les unions de littéraux + tableau de référence, ex. `Category` + `CATEGORIES`).
 - **Recherche insensible à la casse ET aux accents** : toujours passer par `normalize()` (`src/lib/search.ts`) — « boeuf » trouve « bœuf », « creme » trouve « crème ».

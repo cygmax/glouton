@@ -1,32 +1,23 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
-import keycloak from "./keycloak.ts";
+import keycloak, { isLocalContext } from "./keycloak.ts";
 import "./styles.css";
 
-const racineEl = document.getElementById("root");
-if (!racineEl) {
+const rootEl = document.getElementById("root");
+if (!rootEl) {
   throw new Error("Élément #root introuvable dans index.html");
 }
-const racine: HTMLElement = racineEl;
-
-/**
- * Contexte « local » : dev Vite (localhost) ou fichier unique (file://) —
- * pas de Keycloak, l'app reste ouverte et 100 % hors-ligne (local-first).
- */
-function estContexteLocal(): boolean {
-  if (location.protocol !== "https:" && location.protocol !== "http:") return true;
-  return /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-}
+const root: HTMLElement = rootEl;
 
 /** Affiche un message à la place de l'app quand l'authentification échoue. */
-function afficherErreurAuth(message: string): void {
-  racine.textContent = "";
+function showAuthError(message: string): void {
+  root.textContent = "";
   const p = document.createElement("p");
   p.textContent = message;
   p.style.cssText =
     "font-family: system-ui, sans-serif; max-width: 32rem; margin: 4rem auto; padding: 0 1rem; text-align: center;";
-  racine.appendChild(p);
+  root.appendChild(p);
 }
 
 /**
@@ -34,15 +25,15 @@ function afficherErreurAuth(message: string): void {
  * Keycloak est exigée AVANT le rendu : `login-required` redirige vers la
  * page de connexion Keycloak si personne n'est authentifié.
  */
-async function demarrer(): Promise<void> {
-  if (!estContexteLocal()) {
+async function start(): Promise<void> {
+  if (!isLocalContext()) {
     try {
-      const authentifie = await keycloak.init({
+      const authenticated = await keycloak.init({
         onLoad: "login-required",
         pkceMethod: "S256",
         checkLoginIframe: false,
       });
-      if (!authentifie && !keycloak.authenticated) {
+      if (!authenticated && !keycloak.authenticated) {
         await keycloak.login();
         return; // la page navigue vers Keycloak : on ne rend pas l'app
       }
@@ -52,20 +43,20 @@ async function demarrer(): Promise<void> {
       };
     } catch (e) {
       console.error("Keycloak indisponible :", e);
-      afficherErreurAuth(
+      showAuthError(
         "Connexion impossible : le serveur d'authentification (Keycloak) est injoignable. Réessayez plus tard — ou utilisez l'app en local, elle reste utilisable hors-ligne.",
       );
       return;
     }
   }
-  createRoot(racine).render(
+  createRoot(root).render(
     <StrictMode>
       <App />
     </StrictMode>,
   );
 }
 
-void demarrer();
+void start();
 
 // Service worker de la PWA : uniquement en build de production avec
 // VITE_PWA=true (jamais en dev ni dans le fichier unique file://).

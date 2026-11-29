@@ -7,4 +7,18 @@ const keycloak = new Keycloak({
   clientId: 'glouton',
 });
 
+/**
+ * Contexte « local » : dev Vite (localhost) ou fichier unique (file://) —
+ * pas de Keycloak, l'app reste ouverte et 100 % hors-ligne (local-first).
+ */
+export function isLocalContext(): boolean {
+  if (location.protocol !== 'https:' && location.protocol !== 'http:') return true;
+  return /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+}
+
+/** Déconnexion : met fin à la session SSO Keycloak, puis revient sur l'app. */
+export function logout(): void {
+  keycloak.logout({ redirectUri: location.origin });
+}
+
 export default keycloak;

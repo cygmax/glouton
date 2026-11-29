@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { Recipe } from "../types.ts";
 import { exportJSON, importJSON } from "../storage.ts";
+import keycloak, { logout, isLocalContext } from "../keycloak.ts";
 import type { MergeReport } from "../lib/merge.ts";
 import type { CloudConfig, SyncStatus } from "../lib/sync.ts";
 
@@ -119,6 +120,25 @@ export function Settings({
   return (
     <>
       <h1>Réglages</h1>
+
+      {!isLocalContext() && (
+        <div className="reglages-bloc">
+          <h2>Compte</h2>
+          <p>
+            Connecté via Keycloak
+            {typeof keycloak.tokenParsed?.preferred_username === "string"
+              ? ` (${keycloak.tokenParsed.preferred_username})`
+              : ""}
+            . La déconnexion met fin à la session SSO : rouvrir Glouton redemandera de
+            s'identifier.
+          </p>
+          <div className="reglages-actions">
+            <button className="bouton danger" onClick={logout}>
+              Se déconnecter
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="reglages-bloc">
         <h2>Export</h2>
@@ -243,7 +263,7 @@ export function Settings({
         <h2>Où vivent les données</h2>
         <p>
           Dans le stockage local de ce navigateur, sous la clé{" "}
-          <code>glouton.recettes.v2</code>
+          <code>glouton.recipes.v3</code>
           {cloudConfig?.active
             ? ", et une copie est synchronisée sur ton serveur Cloudflare (section ci-dessus)."
             : ". Conséquence à connaître : le carnet est propre à cet appareil et à ce navigateur. Une recette ajoutée sur le téléphone n'apparaîtra pas sur l'ordinateur."}{" "}
