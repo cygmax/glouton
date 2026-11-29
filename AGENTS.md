@@ -4,7 +4,7 @@
 
 Glouton est un **carnet de recettes de cuisine personnel**, local-first : les données vivent dans le navigateur, aucune donnée n'est obligatoirement envoyée sur Internet. PC et téléphone à égalité (mobile-first). Fonctionnalités : carnet avec recherche/filtres/tris, fiche détaillée avec sélecteur de portions, mode cuisine plein écran étape par étape, liste de courses agrégée, tirage « ce soir ? », export/import JSON. **Synchro optionnelle** avec un Worker Cloudflare (voir ci-dessous).
 
-- Stack : **React 19 + TypeScript strict + Vite 8**. Dépendances de production : uniquement `react` et `react-dom`. Dev : `vite`, `@vitejs/plugin-react`, `typescript`, `vitest`. **Pas de routeur** (navigation par hash `#/…` dans `App.tsx`), **pas de Tailwind** (CSS écrit à la main dans `src/styles.css`), **pas de state manager**. Appel réseau **uniquement** vers le Worker Cloudflare si la synchro est activée dans les réglages.
+- Stack : **React 19 + TypeScript strict + Vite 8**. Dépendances de production : `react`, `react-dom` et `keycloak-js` (authentification). Dev : `vite`, `@vitejs/plugin-react`, `typescript`, `vitest`. **Pas de routeur** (navigation par hash `#/…` dans `App.tsx`), **pas de Tailwind** (CSS écrit à la main dans `src/styles.css`), **pas de state manager**. Appel réseau **uniquement** vers le Worker Cloudflare si la synchro est activée dans les réglages.
 - Persistance : **localStorage** (clé `glouton.recipes.v3`, anciennes clés françaises relues/migrées), via l'interface `Store` de `src/storage.ts`. Recettes de démo semées au premier lancement (`src/data/demo.ts`).
 - Tests : **vitest** sur les fonctions pures de `src/lib/`, dans le dossier dédié **`tests/`** (`*.test.ts` + `testutils.ts` + fixtures ; `vitest.config.ts` pointe dessus). Le handler du Worker (`cloudflare/worker.ts`) y est testé aussi, avec une D1 mockée.
 
@@ -30,9 +30,9 @@ npm run preview
 
 ## Cloudflare (hébergement + synchro optionnelle)
 
-- **Worker** `cloudflare/worker.ts` + `cloudflare/wrangler.toml` : sert le build `dist/` (binding `ASSETS`) et une API JSON en **D1** (binding `DB`, tables `backup`/`accounts` dans `cloudflare/migrations/0001_schema.sql`) — `GET/PUT /api/recipes`, `GET /api/health`. Si le secret `ACCESS_CODE` est posé, l'API exige l'en-tête `x-glouton-code`. Domaine perso : `glouton.cygma.store` (custom domain dans `wrangler.toml`, zone `cygma.store` sur Cloudflare).
-- **Verrou « compte »** (optionnel) : `cloudflare/auth.ts` + table D1 `accounts` (schéma `0001`, un compte = `name` + hash PBKDF2-SHA-256 du mot de passe, posé via `deno run -A cloudflare/add-account.ts`). Dès qu'au moins un compte existe, le Worker sert une **page de connexion username + password** sur tout le site et exige un **cookie de session signé** (`glouton_session=<exp>.<HMAC>`, clé = secret `SESSION_SECRET`, repli `ACCESS_CODE`, 30 jours) : `POST /api/login { username, password }` / `POST /api/logout`, `/api/health` reste public (sonde, champ `locked: true`). Seuls les utilisateurs référencés dans `accounts` peuvent entrer (message identique pour user inconnu / mauvais mot de passe). L'en-tête `x-glouton-code` reste accepté sur `/api/*` pour la synchro depuis `file://`. Sans compte en D1, le site reste ouvert (rétrocompatible). Testé dans `tests/worker.test.ts`. **Piège** : `run_worker_first = true` est posé dans `[assets]` de `wrangler.toml` — sans lui, Cloudflare sert les assets AVANT le Worker et le verrou serait contourné.
-- **Mise en place** : `npx wrangler d1 create glouton` (copier le `database_id` dans `wrangler.toml`) + `npx wrangler d1 migrations apply glouton --remote --config cloudflare/wrangler.toml` (le `--config` est obligatoire hors de `cloudflare/`), la zone `cygma.store` active sur le compte Cloudflare, éventuellement `npx wrangler secret put ACCES_CODE`, puis `npm run deploy:cloud` (build PWA + `wrangler deploy`). En CI : `.github/workflows/deploy-cloudflare.yml` (secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`). L'ancien workflow GitHub Pages (`deploy.yml`) reste en place tant que la migration n'est pas confirmée.
+- **Worker** `cloudflare/worker.ts` + `cloudflare/wrangler.toml` : sert le build `dist/` (binding `ASSETS`) et une API JSON en **D1** (binding `DB`, table `backup` dans `cloudflare/migrations/0001_schema.sql`) — `GET/PUT /api/recipes`, `GET /api/health`. Si le secret `ACCESS_CODE` est posé, l'API exige l'en-tête `x-glouton-code`. Domaine perso : `glouton.cygma.store` (custom domain dans `wrangler.toml`, zone `cygma.store` sur Cloudflare).
+- **Authentification Keycloak** : les comptes utilisateurs (login + mot de passe) sont gérés par **Keycloak** (`src/keycloak.ts`, instance `keycloak-js` pointée sur le realm de l'app). `src/main.tsx` initialise Keycloak avec `onLoad: "login-required"` **uniquement en contexte hébergé** (https, hors localhost) : non authentifié → redirection vers la page de connexion Keycloak avant tout rendu. En local (dev Vite) et en `file://` (fichier unique), pas de Keycloak : l'app reste ouverte et hors-ligne (local-first). Le Worker ne fait plus de verrou : plus de table `accounts`, plus de page de connexion servie par le Worker.
+- **Mise en place** : `npx wrangler d1 create glouton` (copier le `database_id` dans `wrangler.toml`) + `npx wrangler d1 migrations apply glouton --remote --config cloudflare/wrangler.toml` (le `--config` est obligatoire hors de `cloudflare/`), la zone `cygma.store` active sur le compte Cloudflare, éventuellement `npx wrangler secret put ACCESS_CODE` (code d'accès de l'API, utile pour la synchro depuis `file://`), puis `npm run deploy:cloud` (build PWA + `wrangler deploy`). Côté Keycloak : client `glouton` avec les redirect URI de `https://glouton.cygma.store/*` (et localhost en dev si besoin). En CI : `.github/workflows/deploy-cloudflare.yml` (secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`). L'ancien workflow GitHub Pages (`deploy.yml`) reste en place tant que la migration n'est pas confirmée.
 - **Dev local du Worker** : `npm run dev:cloud` (`wrangler dev --config cloudflare/wrangler.toml`) ; avec Deno : `deno run -A npm:wrangler@4 dev --config cloudflare/wrangler.toml`.
 - **Côté client** : `src/lib/sync.ts` (config `glouton.cloud.v1` en localStorage, `pushToCloud`/`pullFromCloud`, `detectWorkerOrigin()` qui sonde `/api/health` sur l'origine courante). `App.tsx` : si l'app est servie par le Worker et qu'aucune config n'existe, la synchro s'active **automatiquement** sur cette origine (les données partent en D1) ; sinon elle se règle dans Réglages. Au démarrage : pull + application des tombstones + fusion ; après chaque mutation : push (carnet + tombstones). Les **suppressions sont propagées** via des tombstones (`glouton.tombstones.v1` en local + champ `deleted` de l'enveloppe cloud v3, conservés 90 jours) ; l'app marche sans serveur.
 
@@ -64,7 +64,8 @@ vite.config.ts           ← config normale : base "./", react
 vitest.config.ts         ← config des tests uniquement (include: tests/**/*.test.ts)
 vite.config.file.ts      ← config du fichier unique : format iife, outDir dist-file
 src/
-├── main.tsx             ← point d'entrée, monte <App/> et importe styles.css
+├── main.tsx             ← point d'entrée : init Keycloak (login-required, contexte hébergé) puis monte <App/>
+├── keycloak.ts          ← instance keycloak-js (url/realm/clientId)
 ├── App.tsx              ← état de navigation local (useState), header/nav/footer, rend la vue active
 ├── styles.css           ← thème « carnet » en CSS pur : variables :root (crème/rouille), mobile-first,
 │                           @media print pour la fiche. Aucun framework CSS.
@@ -88,11 +89,9 @@ tests/                   ← tests vitest, un *.test.ts par module de src/lib/
 ├── qrcode.fixtures.json ← QR générés par la lib Python `qrcode` (référence)
 └── *.test.ts
 cloudflare/
-├── worker.ts            ← Worker : assets dist/ + API /api/recipes + /api/health + /api/login (D1), testé dans tests/worker.test.ts
-├── auth.ts              ← hash PBKDF2 + cookie de session signé HMAC (verrou compte)
-├── add-account.ts       ← pose un compte dans D1 `accounts` (deno run -A cloudflare/add-account.ts)
-├── wrangler.toml        ← bindings ASSETS + DB (D1) + custom domain glouton.cygma.store + run_worker_first
-└── migrations/          ← schéma D1 anglais (0001_schema.sql : tables backup + accounts, copie des anciennes)
+├── worker.ts            ← Worker : assets dist/ + API /api/recipes + /api/health (D1), testé dans tests/worker.test.ts
+├── wrangler.toml        ← bindings ASSETS + DB (D1) + custom domain glouton.cygma.store
+└── migrations/          ← schéma D1 anglais (0001_schema.sql : table backup, copie/suppression des anciennes)
 .github/workflows/
 ├── deploy.yml           ← GitHub Pages (historique)
 └── deploy-cloudflare.yml← build PWA + wrangler deploy (secrets CLOUDFLARE_API_TOKEN/ACCOUNT_ID)

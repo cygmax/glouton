@@ -91,9 +91,12 @@ racine du domaine et l'app afficherait une page blanche sur
 
 En plus de Pages, le workflow `.github/workflows/deploy-cloudflare.yml` déploie
 le **Worker** `cloudflare/worker.ts` : il sert le build `dist/` en statique et
-expose une API `/api/recipes` adossée à une base **D1** (binding `DB`, tables
-`backup`/`accounts`, schéma dans `cloudflare/migrations/0001_schema.sql`). Le worker répond sur
+expose une API `/api/recipes` adossée à une base **D1** (binding `DB`, table
+`backup`, schéma dans `cloudflare/migrations/0001_schema.sql`). Le worker répond sur
 **`https://glouton.cygma.store`** (custom domain déclaré dans `wrangler.toml`).
+L'authentification des utilisateurs est gérée par **Keycloak** côté client
+(`src/keycloak.ts`, initialisé dans `src/main.tsx` avec `login-required` en
+contexte hébergé ; l'app reste ouverte en local et en `file://`).
 
 Mise en place :
 

@@ -10,17 +10,11 @@
 #      (le worker fait aussi CREATE TABLE IF NOT EXISTS en sécurité).
 #   3. (optionnel) Poser le code d'accès de l'API :  npx wrangler secret put ACCESS_CODE
 #      (renommé depuis ACCES_CODE : poser ACCESS_CODE avec la même valeur, puis
-#      supprimer l'ancien secret).
-#   4. (recommandé) Verrou « compte » (username + password) devant tout le site :
-#      a. deno run -A cloudflare/add-account.ts  → pose un compte (name + hash PBKDF2
-#         du mot de passe) dans la table D1 `accounts` (schéma 0001, appliqué par
-#         le CI) ; dès qu'un compte existe, le Worker sert une page de connexion et
-#         exige une session signée. Supprimer : DELETE FROM accounts WHERE name='…'.
-#      b. npx wrangler secret put SESSION_SECRET  → clé HMAC de signature des cookies
-#         (32+ caractères aléatoires, ex. `openssl rand -hex 32`). Repli : ACCESS_CODE.
-#      Routes publiques malgré le verrou : /api/health et /api/login ; l'en-tête
-#      x-glouton-code reste accepté sur /api/* (synchro depuis file:// / Pages).
-#   5. Déployer :  npm run build:pwa  puis  npx wrangler deploy --config cloudflare/wrangler.toml
+#      supprimer l'ancien secret) → les routes /api/* (sauf /api/health) exigent
+#      alors l'en-tête x-glouton-code (synchro depuis la version file://).
+#      Les comptes utilisateurs (login + mot de passe) sont gérés par Keycloak
+#      côté client (src/keycloak.ts, initialisé dans src/main.tsx), pas par le Worker.
+#   4. Déployer :  npm run build:pwa  puis  npx wrangler deploy --config cloudflare/wrangler.toml
 #      En CI : .github/workflows/deploy-cloudflare.yml
 #      (secrets GitHub requis : CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID).
 #
@@ -49,11 +43,6 @@ routes = [
 # Chemin relatif au fichier de config : le build Vite (PWA) est à la racine du dépôt.
 directory = "../dist"
 binding = "ASSETS"
-# Indispensable pour le verrou « credentials » : par défaut les assets sont servis
-# AVANT le Worker (qui ne voit alors jamais la requête) — la page de connexion
-# serait contournée. Avec run_worker_first, toute requête passe par worker.ts,
-# qui contrôle la session puis appelle env.ASSETS.fetch.
-run_worker_first = true
 
 [[d1_databases]]
 binding = "DB"

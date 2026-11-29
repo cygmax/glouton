@@ -15,6 +15,7 @@
     "deploy:cloud": "npm run build:pwa && wrangler deploy --config cloudflare/wrangler.toml"
   },
   "dependencies": {
+    "keycloak-js": "^26.2.5",
     "lucide-react": "^0.545.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

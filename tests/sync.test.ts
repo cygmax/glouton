@@ -162,7 +162,7 @@ describe("detecterOrigineWorker", () => {
     vi.stubGlobal("location", { origin: "https://glouton.cygma.store", protocol: "https:" });
     const fetchMock = vi.fn(
       async (_url: string | URL | Request) =>
-        new Response(JSON.stringify({ ok: true, service: "glouton", version: 4, locked: true }), { status: 200 }),
+        new Response(JSON.stringify({ ok: true, service: "glouton", version: 5 }), { status: 200 }),
     );
     vi.stubGlobal("fetch", fetchMock);
     const detected = await detectWorkerOrigin();
