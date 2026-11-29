@@ -183,7 +183,8 @@ export function Reglages({
           Worker Cloudflare (voir <code>cloudflare/wrangler.toml</code>) : le carnet est poussé
           vers le serveur après chaque modification et tiré au démarrage.{" "}
           <strong>L'app reste locale et marche hors-ligne</strong> : le serveur n'est qu'une
-          sauvegarde. La synchro ajoute et met à jour — elle ne supprime jamais rien.
+          sauvegarde. Ajouts, mises à jour <em>et suppressions</em> sont propagés
+          (les suppressions passent par des tombstones datées).
         </p>
         <div className="champ">
           <label htmlFor="cloud-url">URL du serveur</label>

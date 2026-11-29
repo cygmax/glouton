@@ -1,14 +1,19 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   CLE_CLOUD,
+  CLE_SUPPRESSIONS,
+  ajouterSuppression,
   detecterOrigineWorker,
   ecrireConfigCloud,
+  ecrireSuppressions,
+  fusionnerSuppressions,
   lireConfigCloud,
+  lireSuppressions,
   pousserVersCloud,
+  pruneSuppressions,
   tirerDepuisCloud,
   type ConfigCloud,
 } from "../src/lib/synchro.ts";
-import { exporterJSON } from "../src/storage.ts";
 import { recetteTest } from "./testutils.ts";
 
 function mockLocalStorage(): Storage {
@@ -43,17 +48,22 @@ describe("config cloud (localStorage)", () => {
 });
 
 describe("pousserVersCloud", () => {
-  it("PUT /api/recettes avec le code en en-tête et le carnet sérialisé ; URL sans slash final", async () => {
+  it("PUT /api/recettes avec le code en en-tête, carnet + tombstones en enveloppe ; URL sans slash final", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, total: 1 }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    const total = await pousserVersCloud(cfg, [recetteTest("r1")]);
+    const total = await pousserVersCloud(cfg, [recetteTest("r1")], [
+      { id: "r9", supprime_le: "2026-11-28T00:00:00.000Z" },
+    ]);
     expect(total).toBe(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://glouton.test/api/recettes"); // slash final nettoyé
     expect(init.method).toBe("PUT");
     const headers = init.headers as Record<string, string>;
     expect(headers["x-glouton-code"]).toBe("code-secret");
-    expect(JSON.parse(String(init.body)).recettes).toHaveLength(1);
+    const body = JSON.parse(String(init.body));
+    expect(body.version).toBe(2);
+    expect(body.recettes).toHaveLength(1);
+    expect(body.supprimes).toEqual([{ id: "r9", supprime_le: "2026-11-28T00:00:00.000Z" }]);
   });
 
   it("erreur HTTP → throw avec le message du serveur", async () => {
@@ -76,16 +86,28 @@ describe("pousserVersCloud", () => {
 });
 
 describe("tirerDepuisCloud", () => {
-  it("GET /api/recettes, valide la réponse comme un import et rend les recettes", async () => {
+  it("GET /api/recettes, valide la réponse comme un import et rend recettes + tombstones", async () => {
     const r = recetteTest("r1");
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(exporterJSON([r]), { status: 200 })),
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            version: 2,
+            modifie_le: "2026-11-28T10:00:00.000Z",
+            recettes: [r],
+            supprimes: [{ id: "r8", supprime_le: "2026-11-27T00:00:00.000Z" }, { id: 42 }],
+          }),
+          { status: 200 },
+        ),
+      ),
     );
-    const liste = await tirerDepuisCloud(cfg);
-    expect(liste).toHaveLength(1);
-    expect(liste[0].id).toBe("r1");
-    expect(liste[0].etapes[0].texte).toBe("chauffer");
+    const distante = await tirerDepuisCloud(cfg);
+    expect(distante.recettes).toHaveLength(1);
+    expect(distante.recettes[0].id).toBe("r1");
+    expect(distante.recettes[0].etapes[0].texte).toBe("chauffer");
+    expect(distante.supprimes).toEqual([{ id: "r8", supprime_le: "2026-11-27T00:00:00.000Z" }]);
+    expect(distante.modifie_le).toBe("2026-11-28T10:00:00.000Z");
   });
 
   it("réponse illisible → erreur explicite", async () => {
@@ -96,6 +118,42 @@ describe("tirerDepuisCloud", () => {
   it("erreur HTTP → throw avec le statut", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 500, statusText: "Server Error" })));
     await expect(tirerDepuisCloud(cfg)).rejects.toThrow("500");
+  });
+});
+
+describe("tombstones de suppression (localStorage)", () => {
+  it("lire/ecrire + ajout + fusion + prune", () => {
+    vi.stubGlobal("localStorage", mockLocalStorage());
+    expect(lireSuppressions()).toEqual([]);
+    const t1 = ajouterSuppression([], "r1", new Date("2026-11-01T00:00:00.000Z"));
+    expect(t1).toEqual([{ id: "r1", supprime_le: "2026-11-01T00:00:00.000Z" }]);
+    ecrireSuppressions(t1);
+    expect(lireSuppressions()).toEqual(t1);
+
+    // fusion : par id, la date la plus récente gagne
+    const fusionnee = fusionnerSuppressions(t1, [
+      { id: "r1", supprime_le: "2026-11-20T00:00:00.000Z" },
+      { id: "r2", supprime_le: "2026-11-15T00:00:00.000Z" },
+    ]);
+    expect(fusionnee).toEqual([
+      { id: "r2", supprime_le: "2026-11-15T00:00:00.000Z" },
+      { id: "r1", supprime_le: "2026-11-20T00:00:00.000Z" },
+    ]);
+
+    // prune : tombstone vieille de plus de 90 jours supprimée
+    const maintenant = Date.parse("2026-11-28T12:00:00.000Z");
+    const pruned = pruneSuppressions(
+      [
+        { id: "vieux", supprime_le: "2026-01-01T00:00:00.000Z" },
+        { id: "recent", supprime_le: "2026-11-20T00:00:00.000Z" },
+      ],
+      maintenant,
+    );
+    expect(pruned).toEqual([{ id: "recent", supprime_le: "2026-11-20T00:00:00.000Z" }]);
+
+    // JSON corrompu → liste vide
+    localStorage.setItem(CLE_SUPPRESSIONS, "{cassé");
+    expect(lireSuppressions()).toEqual([]);
   });
 });
 

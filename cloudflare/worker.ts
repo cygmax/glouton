@@ -38,6 +38,24 @@ export type Env = {
 const TAILLE_MAX = 5_000_000; // 5 Mo, comme l'import de fichier
 const EN_TETE_CODE = "x-glouton-code";
 
+/** Tombstone de suppression : permet de propager les suppressions entre appareils. */
+type Suppression = { id: string; supprime_le: string };
+
+/** Valide la liste des suppressions (champ optionnel de l'enveloppe). */
+function validerSupprimes(v: unknown): Suppression[] {
+  if (!Array.isArray(v)) return [];
+  const liste: Suppression[] = [];
+  for (const s of v) {
+    if (typeof s === "object" && s !== null) {
+      const o = s as Record<string, unknown>;
+      if (typeof o.id === "string" && o.id !== "" && typeof o.supprime_le === "string") {
+        liste.push({ id: o.id, supprime_le: o.supprime_le });
+      }
+    }
+  }
+  return liste;
+}
+
 /** Sécurité : le schéma existe même si les migrations D1 n'ont pas été appliquées. */
 async function assurerSchema(env: Env): Promise<void> {
   await env.DB.prepare(
@@ -116,18 +134,28 @@ async function gererApi(request: Request, env: Env, url: URL): Promise<Response>
     if (texte.length > TAILLE_MAX) {
       return json({ erreur: "Corps trop volumineux (5 Mo max)." }, 413);
     }
+    let brut: unknown;
+    try {
+      brut = JSON.parse(texte);
+    } catch {
+      return json({ erreur: "JSON invalide." }, 400);
+    }
+    // Enveloppe { version, recettes, supprimes? } ou ancien tableau nu.
+    const enveloppe = Array.isArray(brut) ? { recettes: brut } : (brut as Record<string, unknown>);
     let recettes: Recette[];
     try {
-      recettes = importerJSON(texte); // même validation qu'un import de fichier
+      recettes = importerJSON(JSON.stringify(enveloppe.recettes ?? [])); // même validation qu'un import
     } catch (e) {
       return json({ erreur: e instanceof Error ? e.message : "JSON invalide." }, 400);
     }
+    const supprimes = validerSupprimes(enveloppe.supprimes);
+    const maintenant = new Date().toISOString();
     await ecrireSauvegarde(
       env,
-      JSON.stringify({ version: 2, modifie_le: new Date().toISOString(), recettes }),
-      new Date().toISOString(),
+      JSON.stringify({ version: 2, modifie_le: maintenant, recettes, supprimes }),
+      maintenant,
     );
-    return json({ ok: true, total: recettes.length });
+    return json({ ok: true, total: recettes.length, supprimes: supprimes.length });
   }
 
   return json({ erreur: "Route inconnue." }, 404);

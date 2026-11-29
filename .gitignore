@@ -8,11 +8,14 @@ dist-single/
 # Deno
 deno.lock
 
+# Cloudflare / wrangler : état local de `wrangler dev` (miniflare, sqlite) — jamais commité.
+# On commite au contraire cloudflare/worker.ts, wrangler.toml et migrations/ (source, lus par la CI).
+.wrangler/
+
 # Éditeurs
 .vscode/*
 !.vscode/extensions.json
 .idea/
 
-# Docs
-AGENTS.md 
+# Perso
 TODO

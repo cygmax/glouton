@@ -15,9 +15,13 @@ import { Reglages } from "./components/Reglages.tsx";
 import { isoLocal } from "./lib/dates.ts";
 import { fusionnerRecettes, type RapportFusion } from "./lib/fusion.ts";
 import {
+  ajouterSuppression,
   detecterOrigineWorker,
   ecrireConfigCloud,
+  ecrireSuppressions,
+  fusionnerSuppressions,
   lireConfigCloud,
+  lireSuppressions,
   pousserVersCloud,
   tirerDepuisCloud,
   type ConfigCloud,
@@ -117,12 +121,12 @@ export function App() {
     return () => window.removeEventListener("hashchange", surveiller);
   }, [depot]);
 
-  /** Pousse le carnet vers le Worker si la synchro est active (fire-and-forget). */
+  /** Pousse le carnet + les tombstones vers le Worker si la synchro est active. */
   async function pousserMaintenant(): Promise<void> {
     if (!cfgCloud?.actif) return;
     setSynchro({ etat: "en-cours" });
     try {
-      await pousserVersCloud(cfgCloud, depot.lister());
+      await pousserVersCloud(cfgCloud, depot.lister(), lireSuppressions());
       setSynchro({ etat: "ok", quand: new Date().toISOString() });
     } catch (e) {
       setSynchro({ etat: "erreur", message: e instanceof Error ? e.message : String(e) });
@@ -130,23 +134,29 @@ export function App() {
   }
 
   /**
-   * Tire le carnet depuis le serveur, le fusionne dans le local (ajout +
-   * mise à jour, jamais de suppression), puis repousse le résultat.
+   * Tire le carnet depuis le serveur, applique les suppressions (tombstones),
+   * fusionne le reste (ajout + mise à jour), puis repousse le résultat.
    * Renvoie un message pour l'UI.
    */
   async function tirerEtPousser(): Promise<string> {
     if (!cfgCloud?.actif) return "Synchronisation désactivée.";
     setSynchro({ etat: "en-cours" });
     try {
-      const distantes = await tirerDepuisCloud(cfgCloud);
-      const rapport = fusionnerRecettes(depot.lister(), distantes);
-      if (rapport.ajoutes > 0 || rapport.misesAJour > 0) {
+      const distante = await tirerDepuisCloud(cfgCloud);
+      const idsSupprimes = new Set(distante.supprimes.map((s) => s.id));
+      const locaux = depot.lister();
+      const survivants = locaux.filter((r) => !idsSupprimes.has(r.id));
+      const supprimes = fusionnerSuppressions(lireSuppressions(), distante.supprimes);
+      const rapport = fusionnerRecettes(survivants, distante.recettes);
+      ecrireSuppressions(supprimes);
+      if (survivants.length !== locaux.length || rapport.ajoutes > 0 || rapport.misesAJour > 0) {
         depot.remplacerTout(rapport.resultat);
         setRecettes(depot.lister());
       }
-      await pousserVersCloud(cfgCloud, depot.lister());
+      await pousserVersCloud(cfgCloud, depot.lister(), supprimes);
       setSynchro({ etat: "ok", quand: new Date().toISOString() });
-      return `Synchro OK : ${rapport.ajoutes} ajoutée(s), ${rapport.misesAJour} mise(s) à jour depuis le serveur — ${rapport.resultat.length} recette(s) au total.`;
+      const supprimees = locaux.length - survivants.length;
+      return `Synchro OK : ${rapport.ajoutes} ajoutée(s), ${rapport.misesAJour} mise(s) à jour, ${supprimees} supprimée(s) depuis le serveur — ${rapport.resultat.length} recette(s) au total.`;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       setSynchro({ etat: "erreur", message });
@@ -203,6 +213,8 @@ export function App() {
 
   function supprimer(id: string) {
     depot.supprimer(id);
+    // Tombstone : la suppression est propagée au cloud puis aux autres appareils.
+    ecrireSuppressions(ajouterSuppression(lireSuppressions(), id));
     rafraichir();
     naviguer("#/");
   }

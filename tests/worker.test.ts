@@ -113,6 +113,31 @@ describe("Worker — API", () => {
     expect(relu.recettes[0].etapes[0]).toMatchObject({ texte: "chauffer", minuteur: 10 });
   });
 
+  it("PUT avec tombstones → GET les rend ; entrées invalides filtrées", async () => {
+    const e = env();
+    const body = JSON.stringify({
+      version: 2,
+      recettes: [],
+      supprimes: [
+        { id: "r1", supprime_le: "2026-11-28T00:00:00.000Z" },
+        { id: 42 },
+        "x",
+        { id: "", supprime_le: "2026-11-28T00:00:00.000Z" },
+      ],
+    });
+    const res = await requete(
+      "/api/recettes",
+      { method: "PUT", headers: { ...CODE, "content-type": "application/json" }, body },
+      e,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, total: 0, supprimes: 1 });
+    const relu = (await (await requete("/api/recettes", { headers: CODE }, e)).json()) as {
+      supprimes: unknown[];
+    };
+    expect(relu.supprimes).toEqual([{ id: "r1", supprime_le: "2026-11-28T00:00:00.000Z" }]);
+  });
+
   it("PUT sans code → 401 ; JSON invalide → 400 ; trop volumineux → 413", async () => {
     expect(
       (await requete("/api/recettes", { method: "PUT", body: "{}" })).status,
