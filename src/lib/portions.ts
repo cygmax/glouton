@@ -9,18 +9,18 @@
  *
  * `null` (à volonté) reste `null`.
  */
-export function arrondiLisible(valeur: number): number {
-  if (valeur >= 100) return Math.round(valeur);
-  if (valeur >= 10) return Math.round(valeur * 2) / 2;
-  return Math.round(valeur * 10) / 10;
+export function roundReadable(value: number): number {
+  if (value >= 100) return Math.round(value);
+  if (value >= 10) return Math.round(value * 2) / 2;
+  return Math.round(value * 10) / 10;
 }
 
-export function miseEchelle(
-  quantite: number | null,
-  portionsBase: number,
-  portionsVoulues: number,
+export function scaleQuantity(
+  quantity: number | null,
+  baseServings: number,
+  wantedServings: number,
 ): number | null {
-  if (quantite === null) return null;
-  if (portionsBase <= 0 || portionsVoulues <= 0) return quantite;
-  return arrondiLisible((quantite * portionsVoulues) / portionsBase);
+  if (quantity === null) return null;
+  if (baseServings <= 0 || wantedServings <= 0) return quantity;
+  return roundReadable((quantity * wantedServings) / baseServings);
 }

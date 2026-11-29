@@ -1,36 +1,36 @@
 import { describe, it, expect } from "vitest";
-import worker, { type Env, type StatementD1 } from "../cloudflare/worker.ts";
-import { hacherMotDePasse, signerSession } from "../cloudflare/acces.ts";
-import { exporterJSON } from "../src/storage.ts";
-import { recetteTest } from "./testutils.ts";
+import worker, { type Env, type D1Statement } from "../cloudflare/worker.ts";
+import { hashPassword, signerSession } from "../cloudflare/auth.ts";
+import { exportJSON } from "../src/storage.ts";
+import { recipeTest } from "./testutils.ts";
 
-/** D1 en mémoire : une table `sauvegarde` à une ligne + une table `comptes` (nom → hash). */
-function dbMemoire() {
-  let ligne: { json: string; modifie_le: string } | null = null;
-  const comptes = new Map<string, string>();
-  function statement(sql: string, args: unknown[]): StatementD1 {
+/** D1 en mémoire : une table `backup` à une ligne + une table `accounts` (nom → hash). */
+function inMemoryDb() {
+  let ligne: { json: string; updated_at: string } | null = null;
+  const accounts = new Map<string, string>();
+  function statement(sql: string, args: unknown[]): D1Statement {
     return {
       bind(...a: unknown[]) {
         return statement(sql, a);
       },
       async first<T = unknown>(): Promise<T | null> {
-        if (sql.startsWith("SELECT json FROM sauvegarde")) {
+        if (sql.startsWith("SELECT json FROM backup")) {
           return (ligne ? { json: ligne.json } : null) as T;
         }
-        if (sql.startsWith("SELECT nom FROM comptes LIMIT 1")) {
-          const premier = comptes.keys().next();
-          return (premier.done ? null : { nom: premier.value }) as T;
+        if (sql.startsWith("SELECT name FROM accounts LIMIT 1")) {
+          const first = accounts.keys().next();
+          return (first.done ? null : { name: first.value }) as T;
         }
-        if (sql.startsWith("SELECT hash FROM comptes WHERE nom")) {
-          const hash = comptes.get(String(args[0]).toLowerCase());
+        if (sql.startsWith("SELECT hash FROM accounts WHERE name")) {
+          const hash = accounts.get(String(args[0]).toLowerCase());
           return (hash ? { hash } : null) as T;
         }
         return null;
       },
       async run(): Promise<unknown> {
         if (sql.startsWith("CREATE TABLE")) return { success: true };
-        if (sql.startsWith("INSERT INTO sauvegarde")) {
-          ligne = { json: String(args[0]), modifie_le: String(args[1]) };
+        if (sql.startsWith("INSERT INTO backup")) {
+          ligne = { json: String(args[0]), updated_at: String(args[1]) };
           return { success: true };
         }
         throw new Error(`SQL inattendu dans le mock : ${sql}`);
@@ -41,17 +41,17 @@ function dbMemoire() {
     prepare(sql: string) {
       return statement(sql, []);
     },
-    _ligne: () => ligne,
-    _definirCompte: (nom: string, hash: string) => {
-      comptes.set(nom.toLowerCase(), hash);
+    _row: () => ligne,
+    _setAccount: (name: string, hash: string) => {
+      accounts.set(name.toLowerCase(), hash);
     },
   };
 }
 
 function env(extra: Partial<Env> = {}): Env {
   return {
-    DB: dbMemoire(),
-    ACCES_CODE: "code-secret",
+    DB: inMemoryDb(),
+    ACCESS_CODE: "code-secret",
     ASSETS: {
       fetch: async () =>
         new Response("<html>site</html>", { headers: { "content-type": "text/html" } }),
@@ -60,53 +60,54 @@ function env(extra: Partial<Env> = {}): Env {
   };
 }
 
-function requete(path: string, init: RequestInit = {}, e: Env = env()): Promise<Response> {
+function query(path: string, init: RequestInit = {}, e: Env = env()): Promise<Response> {
   return worker.fetch(new Request(`https://glouton.test${path}`, init), e);
 }
 
 const CODE = { "x-glouton-code": "code-secret" };
 
 describe("Worker — API", () => {
-  it("GET /api/sante est public et répond ok", async () => {
-    const res = await requete("/api/sante");
+  it("GET /api/health est public et répond ok", async () => {
+    const res = await query("/api/health");
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, service: "glouton" });
   });
 
-  it("GET /api/recettes sans code → 401 ; avec mauvais code → 401", async () => {
-    expect((await requete("/api/recettes")).status).toBe(401);
-    expect((await requete("/api/recettes", { headers: { "x-glouton-code": "faux" } })).status).toBe(401);
+  it("GET /api/recipes sans code → 401 ; avec mauvais code → 401", async () => {
+    expect((await query("/api/recipes")).status).toBe(401);
+    expect((await query("/api/recipes", { headers: { "x-glouton-code": "faux" } })).status).toBe(401);
   });
 
-  it("GET /api/recettes avec le bon code → enveloppe v2 vide au départ", async () => {
-    const res = await requete("/api/recettes", { headers: CODE });
+  it("GET /api/recipes avec le bon code → enveloppe v3 vide au départ", async () => {
+    const res = await query("/api/recipes", { headers: CODE });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ version: 2, recettes: [] });
+    expect(await res.json()).toEqual({ version: 3, recipes: [] });
   });
 
   it("PUT valide → 200, puis GET rend les recettes (étapes en Etape[])", async () => {
     const e = env();
-    const r = recetteTest("r1");
-    const res = await requete(
-      "/api/recettes",
-      { method: "PUT", headers: { ...CODE, "content-type": "application/json" }, body: exporterJSON([r]) },
+    const r = recipeTest("r1");
+    const res = await query(
+      "/api/recipes",
+      { method: "PUT", headers: { ...CODE, "content-type": "application/json" }, body: exportJSON([r]) },
       e,
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, total: 1 });
 
-    const relu = await requete("/api/recettes", { headers: CODE }, e);
-    const data = (await relu.json()) as { version: number; recettes: unknown[] };
-    expect(data.version).toBe(2);
-    expect(data.recettes).toHaveLength(1);
-    const recette = data.recettes[0] as typeof r;
-    expect(recette.titre).toBe("r1");
-    expect(recette.etapes[0]).toMatchObject({ texte: "chauffer", groupe: null, minuteur: null });
+    const reread = await query("/api/recipes", { headers: CODE }, e);
+    const data = (await reread.json()) as { version: number; recipes: unknown[] };
+    expect(data.version).toBe(3);
+    expect(data.recipes).toHaveLength(1);
+    const recipe = data.recipes[0] as typeof r;
+    expect(recipe.title).toBe("r1");
+    expect(recipe.steps[0]).toMatchObject({ text: "chauffer", group: null, timer: null });
   });
 
-  it("PUT accepte l'ancien format v1 (étapes en texte) et le migre", async () => {
+  it("PUT accepte l'ancien format v1 français (champs + enum + étapes en texte) et le migre", async () => {
     const e = env();
-    const ancienne = {
+    // Clés françaises historiques, volontairement en dur (test de rétrocompatibilité).
+    const old = {
       titre: "Soupe",
       ingredients: [{ nom: "eau" }],
       etapes: ["chauffer"],
@@ -114,56 +115,85 @@ describe("Worker — API", () => {
       categorie: "plat",
       difficulte: "facile",
     };
-    const res = await requete(
-      "/api/recettes",
-      { method: "PUT", headers: { ...CODE, "content-type": "application/json" }, body: JSON.stringify([ancienne]) },
+    const res = await query(
+      "/api/recipes",
+      { method: "PUT", headers: { ...CODE, "content-type": "application/json" }, body: JSON.stringify([old]) },
       e,
     );
     expect(res.status).toBe(200);
-    const relu = (await (await requete("/api/recettes", { headers: CODE }, e)).json()) as {
-      recettes: { etapes: { texte: string; minuteur: number | null }[] }[];
+    const reread = (await (await query("/api/recipes", { headers: CODE }, e)).json()) as {
+      recipes: { category: string; difficulty: string; steps: { text: string; timer: number | null }[] }[];
     };
-    expect(relu.recettes[0].etapes[0]).toMatchObject({ texte: "chauffer", minuteur: 10 });
+    expect(reread.recipes[0].category).toBe("main");
+    expect(reread.recipes[0].difficulty).toBe("easy");
+    expect(reread.recipes[0].steps[0]).toMatchObject({ text: "chauffer", timer: 10 });
   });
 
-  it("PUT avec tombstones → GET les rend ; entrées invalides filtrées", async () => {
+  it("PUT accepte l'ancienne enveloppe française (recettes/supprimes/modifie_le) et la normalise en v3", async () => {
     const e = env();
     const body = JSON.stringify({
       version: 2,
-      recettes: [],
-      supprimes: [
-        { id: "r1", supprime_le: "2026-11-28T00:00:00.000Z" },
-        { id: 42 },
-        "x",
-        { id: "", supprime_le: "2026-11-28T00:00:00.000Z" },
-      ],
+      modifie_le: "2026-11-28T00:00:00.000Z",
+      recettes: [{ titre: "Soupe", ingredients: [{ nom: "eau" }], etapes: ["chauffer"], categorie: "plat", difficulte: "facile" }],
+      supprimes: [{ id: "r1", supprime_le: "2026-11-28T00:00:00.000Z" }],
     });
-    const res = await requete(
-      "/api/recettes",
+    const res = await query(
+      "/api/recipes",
       { method: "PUT", headers: { ...CODE, "content-type": "application/json" }, body },
       e,
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, total: 0, supprimes: 1 });
-    const relu = (await (await requete("/api/recettes", { headers: CODE }, e)).json()) as {
-      supprimes: unknown[];
+    expect(await res.json()).toMatchObject({ ok: true, total: 1, deleted: 1 });
+    const reread = (await (await query("/api/recipes", { headers: CODE }, e)).json()) as {
+      version: number;
+      updated_at: string;
+      recipes: { title: string }[];
+      deleted: { id: string; deleted_at: string }[];
     };
-    expect(relu.supprimes).toEqual([{ id: "r1", supprime_le: "2026-11-28T00:00:00.000Z" }]);
+    expect(reread.version).toBe(3);
+    expect(reread.updated_at).toBeTruthy();
+    expect(reread.recipes[0].title).toBe("Soupe");
+    expect(reread.deleted).toEqual([{ id: "r1", deleted_at: "2026-11-28T00:00:00.000Z" }]);
+  });
+
+  it("PUT avec tombstones (deleted) → GET les rend ; entrées invalides filtrées", async () => {
+    const e = env();
+    const body = JSON.stringify({
+      version: 3,
+      recipes: [],
+      deleted: [
+        { id: "r1", deleted_at: "2026-11-28T00:00:00.000Z" },
+        { id: 42 },
+        "x",
+        { id: "", deleted_at: "2026-11-28T00:00:00.000Z" },
+      ],
+    });
+    const res = await query(
+      "/api/recipes",
+      { method: "PUT", headers: { ...CODE, "content-type": "application/json" }, body },
+      e,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, total: 0, deleted: 1 });
+    const reread = (await (await query("/api/recipes", { headers: CODE }, e)).json()) as {
+      deleted: unknown[];
+    };
+    expect(reread.deleted).toEqual([{ id: "r1", deleted_at: "2026-11-28T00:00:00.000Z" }]);
   });
 
   it("PUT sans code → 401 ; JSON invalide → 400 ; trop volumineux → 413", async () => {
     expect(
-      (await requete("/api/recettes", { method: "PUT", body: "{}" })).status,
+      (await query("/api/recipes", { method: "PUT", body: "{}" })).status,
     ).toBe(401);
     expect(
-      (await requete("/api/recettes", {
+      (await query("/api/recipes", {
         method: "PUT",
         headers: { ...CODE, "content-type": "application/json" },
         body: "pas du json",
       })).status,
     ).toBe(400);
     expect(
-      (await requete("/api/recettes", {
+      (await query("/api/recipes", {
         method: "PUT",
         headers: { ...CODE, "content-type": "application/json" },
         body: " ".repeat(6_000_000),
@@ -172,15 +202,15 @@ describe("Worker — API", () => {
   });
 
   it("route /api inconnue → 404 ; OPTIONS → 204 (CORS)", async () => {
-    expect((await requete("/api/xxx", { headers: CODE })).status).toBe(404);
-    const res = await requete("/api/recettes", { method: "OPTIONS" });
+    expect((await query("/api/xxx", { headers: CODE })).status).toBe(404);
+    const res = await query("/api/recipes", { method: "OPTIONS" });
     expect(res.status).toBe(204);
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
   });
 
-  it("sans ACCES_CODE posé, l'API est ouverte", async () => {
-    const e = env({ ACCES_CODE: undefined });
-    const res = await requete("/api/recettes", {}, e);
+  it("sans ACCESS_CODE posé, l'API est ouverte", async () => {
+    const e = env({ ACCESS_CODE: undefined });
+    const res = await query("/api/recipes", {}, e);
     expect(res.status).toBe(200);
   });
 
@@ -192,36 +222,36 @@ describe("Worker — API", () => {
         },
       },
     });
-    const res = await requete("/api/sante", {}, e);
+    const res = await query("/api/health", {}, e);
     expect(res.status).toBe(500);
-    expect(await res.json()).toMatchObject({ erreur: expect.stringContaining("D1 en carafe") });
+    expect(await res.json()).toMatchObject({ error: expect.stringContaining("D1 en carafe") });
   });
 });
 
 describe("Worker — assets", () => {
   it("les chemins hors /api/ sont servis depuis ASSETS", async () => {
-    const res = await requete("/");
+    const res = await query("/");
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("<html>");
   });
 
   it("sans binding ASSETS → 503 explicite", async () => {
-    const res = await requete("/", {}, env({ ASSETS: undefined }));
+    const res = await query("/", {}, env({ ASSETS: undefined }));
     expect(res.status).toBe(503);
   });
 });
 
 describe("Worker — verrou par comptes (session signée)", () => {
   const USER = "alice";
-  const MDP = "mot-de-passe-de-test";
+  const PASSWORD = "mot-de-passe-de-test";
 
-  /** Env avec un compte posé en D1 (verrou actif). Clé de session = ACCES_CODE. */
-  async function envVerrouille(extra: Partial<Env> = {}): Promise<Env> {
-    const db = dbMemoire();
-    db._definirCompte(USER, await hacherMotDePasse(MDP));
+  /** Env avec un compte posé en D1 (verrou actif). Clé de session = ACCESS_CODE. */
+  async function lockedEnv(extra: Partial<Env> = {}): Promise<Env> {
+    const db = inMemoryDb();
+    db._setAccount(USER, await hashPassword(PASSWORD));
     return {
       DB: db,
-      ACCES_CODE: "code-secret",
+      ACCESS_CODE: "code-secret",
       ASSETS: {
         fetch: async () => new Response("<html>site</html>", { headers: { "content-type": "text/html" } }),
       },
@@ -229,118 +259,118 @@ describe("Worker — verrou par comptes (session signée)", () => {
     };
   }
 
-  function cookieDe(res: Response): string {
+  function cookieFrom(res: Response): string {
     const sc = res.headers.get("set-cookie");
     expect(sc).toBeTruthy();
     return sc!.split(";")[0];
   }
 
-  function connexion(utilisateur: string, mdp: string, e: Env): Promise<Response> {
-    return requete(
-      "/api/connexion",
+  function login(username: string, password: string, e: Env): Promise<Response> {
+    return query(
+      "/api/login",
       {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ utilisateur, mot_de_passe: mdp }),
+        body: JSON.stringify({ username, password: password }),
       },
       e,
     );
   }
 
   it("sans compte posé en D1, le site reste ouvert (rétrocompatible)", async () => {
-    expect((await requete("/")).status).toBe(200);
-    expect((await requete("/api/recettes", { headers: CODE })).status).toBe(200);
+    expect((await query("/")).status).toBe(200);
+    expect((await query("/api/recipes", { headers: CODE })).status).toBe(200);
   });
 
   it("verrou actif : GET / sans cookie → 401 + page de connexion HTML (utilisateur + mot de passe)", async () => {
-    const e = await envVerrouille();
-    const res = await requete("/", {}, e);
+    const e = await lockedEnv();
+    const res = await query("/", {}, e);
     expect(res.status).toBe(401);
     expect(res.headers.get("content-type")).toContain("text/html");
     const html = await res.text();
     expect(html).toContain("Nom d'utilisateur");
     expect(html).toContain("Mot de passe");
-    expect(html).toContain("/api/connexion");
+    expect(html).toContain("/api/login");
   });
 
-  it("/api/sante reste public et annonce le verrou ; OPTIONS reste ouvert", async () => {
-    const e = await envVerrouille();
-    const res = await requete("/api/sante", {}, e);
+  it("/api/health reste public et annonce le verrou ; OPTIONS reste ouvert", async () => {
+    const e = await lockedEnv();
+    const res = await query("/api/health", {}, e);
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, service: "glouton", verrou: true });
-    expect((await requete("/api/recettes", { method: "OPTIONS" }, e)).status).toBe(204);
+    expect(await res.json()).toMatchObject({ ok: true, service: "glouton", locked: true });
+    expect((await query("/api/recipes", { method: "OPTIONS" }, e)).status).toBe(204);
   });
 
-  it("POST /api/connexion : mauvais mot de passe → 401 ; bon couple → 200 + cookie signé", async () => {
-    const e = await envVerrouille();
-    expect((await connexion(USER, "faux", e)).status).toBe(401);
-    const bon = await connexion(USER, MDP, e);
-    expect(bon.status).toBe(200);
-    expect(cookieDe(bon)).toMatch(/^glouton_session=\d+\.[0-9a-f]{64}$/);
-    expect(bon.headers.get("set-cookie")).toContain("HttpOnly");
+  it("POST /api/login : mauvais mot de passe → 401 ; bon couple → 200 + cookie signé", async () => {
+    const e = await lockedEnv();
+    expect((await login(USER, "faux", e)).status).toBe(401);
+    const good = await login(USER, PASSWORD, e);
+    expect(good.status).toBe(200);
+    expect(cookieFrom(good)).toMatch(/^glouton_session=\d+\.[0-9a-f]{64}$/);
+    expect(good.headers.get("set-cookie")).toContain("HttpOnly");
   });
 
   it("utilisateur inconnu → 401 avec le même message que mauvais mot de passe", async () => {
-    const e = await envVerrouille();
-    const inconnu = await connexion("bob", MDP, e);
-    const fauxMdp = await connexion(USER, "faux", e);
-    expect(inconnu.status).toBe(401);
-    expect(fauxMdp.status).toBe(401);
-    expect(await inconnu.json()).toEqual(await fauxMdp.json());
+    const e = await lockedEnv();
+    const unknown = await login("bob", PASSWORD, e);
+    const wrongPassword = await login(USER, "faux", e);
+    expect(unknown.status).toBe(401);
+    expect(wrongPassword.status).toBe(401);
+    expect(await unknown.json()).toEqual(await wrongPassword.json());
   });
 
   it("le nom d'utilisateur est insensible à la casse", async () => {
-    const e = await envVerrouille();
-    expect((await connexion("ALICE", MDP, e)).status).toBe(200);
+    const e = await lockedEnv();
+    expect((await login("ALICE", PASSWORD, e)).status).toBe(200);
   });
 
   it("le cookie de session ouvre le site et l'API sans x-glouton-code", async () => {
-    const e = await envVerrouille();
-    const cookie = cookieDe(await connexion(USER, MDP, e));
-    expect((await requete("/", { headers: { cookie } }, e)).status).toBe(200);
-    expect((await requete("/api/recettes", { headers: { cookie } }, e)).status).toBe(200);
+    const e = await lockedEnv();
+    const cookie = cookieFrom(await login(USER, PASSWORD, e));
+    expect((await query("/", { headers: { cookie } }, e)).status).toBe(200);
+    expect((await query("/api/recipes", { headers: { cookie } }, e)).status).toBe(200);
   });
 
-  it("verrou actif : /api/recettes sans code ni cookie → 401, avec le code → 200", async () => {
-    const e = await envVerrouille();
-    expect((await requete("/api/recettes", {}, e)).status).toBe(401);
-    expect((await requete("/api/recettes", { headers: CODE }, e)).status).toBe(200);
+  it("verrou actif : /api/recipes sans code ni cookie → 401, avec le code → 200", async () => {
+    const e = await lockedEnv();
+    expect((await query("/api/recipes", {}, e)).status).toBe(401);
+    expect((await query("/api/recipes", { headers: CODE }, e)).status).toBe(200);
   });
 
   it("cookie falsifié ou expiré → 401 sur le site", async () => {
-    const e = await envVerrouille();
-    const falsifie = `glouton_session=99999999999.${"0".repeat(64)}`;
-    expect((await requete("/", { headers: { cookie: falsifie } }, e)).status).toBe(401);
-    const expire = await signerSession("code-secret", Math.floor(Date.now() / 1000) - 10);
-    expect((await requete("/", { headers: { cookie: `glouton_session=${expire}` } }, e)).status).toBe(401);
+    const e = await lockedEnv();
+    const forged = `glouton_session=99999999999.${"0".repeat(64)}`;
+    expect((await query("/", { headers: { cookie: forged } }, e)).status).toBe(401);
+    const expiry = await signerSession("code-secret", Math.floor(Date.now() / 1000) - 10);
+    expect((await query("/", { headers: { cookie: `glouton_session=${expiry}` } }, e)).status).toBe(401);
   });
 
   it("cookie signé avec une autre clé → 401", async () => {
-    const e = await envVerrouille();
-    const autre = await signerSession("une-autre-cle", Math.floor(Date.now() / 1000) + 3600);
-    expect((await requete("/", { headers: { cookie: `glouton_session=${autre}` } }, e)).status).toBe(401);
+    const e = await lockedEnv();
+    const other = await signerSession("une-autre-cle", Math.floor(Date.now() / 1000) + 3600);
+    expect((await query("/", { headers: { cookie: `glouton_session=${other}` } }, e)).status).toBe(401);
   });
 
-  it("sans compte en D1, POST /api/connexion → 503 explicite", async () => {
-    const res = await connexion(USER, "x", env());
+  it("sans compte en D1, POST /api/login → 503 explicite", async () => {
+    const res = await login(USER, "x", env());
     expect(res.status).toBe(503);
-    expect(await res.json()).toMatchObject({ erreur: expect.stringContaining("ajouter-compte") });
+    expect(await res.json()).toMatchObject({ error: expect.stringContaining("add-account") });
   });
 
-  it("POST /api/connexion sans champ → 400 ; JSON invalide → 400", async () => {
-    const e = await envVerrouille();
-    const sansChamp = await requete(
-      "/api/connexion",
+  it("POST /api/login sans champ → 400 ; JSON invalide → 400", async () => {
+    const e = await lockedEnv();
+    const missingField = await query(
+      "/api/login",
       { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
       e,
     );
-    expect(sansChamp.status).toBe(400);
-    const invalide = await requete("/api/connexion", { method: "POST", body: "pas json" }, e);
-    expect(invalide.status).toBe(400);
+    expect(missingField.status).toBe(400);
+    const invalid = await query("/api/login", { method: "POST", body: "pas json" }, e);
+    expect(invalid.status).toBe(400);
   });
 
-  it("POST /api/deconnexion → cookie expiré (Max-Age=0)", async () => {
-    const res = await requete("/api/deconnexion", { method: "POST" });
+  it("POST /api/logout → cookie expiré (Max-Age=0)", async () => {
+    const res = await query("/api/logout", { method: "POST" });
     expect(res.status).toBe(200);
     expect(res.headers.get("set-cookie")).toContain("glouton_session=");
     expect(res.headers.get("set-cookie")).toContain("Max-Age=0");

@@ -1,11 +1,11 @@
-import type { Etape, Ingredient } from "../types.ts";
+import type { Step, Ingredient } from "../types.ts";
 
 /**
  * Normalise une chaîne pour la recherche : minuscules, sans accents,
  * et « œ » replié en « oe ». Ainsi « boeuf » retrouve « bœuf » et
  * « creme » retrouve « crème ».
  */
-export function normaliser(s: string): string {
+export function normalize(s: string): string {
   return s
     .toLowerCase()
     .replaceAll("œ", "oe")
@@ -23,23 +23,23 @@ export function normaliser(s: string): string {
  * ingrédient partiel, ce qui évite au test (ou à un appelant) de fabriquer
  * des id et des unités dont elle n'a pas besoin.
  */
-export function correspondRecherche(
-  requete: string,
-  champs: {
-    titre: string;
-    ingredients: Pick<Ingredient, "nom">[];
+export function matchesSearch(
+  query: string,
+  fields: {
+    title: string;
+    ingredients: Pick<Ingredient, "name">[];
     tips: string;
-    etapes: Etape[];
+    steps: Step[];
   },
 ): boolean {
-  const q = normaliser(requete.trim());
+  const q = normalize(query.trim());
   if (q === "") return true;
-  const noms = champs.ingredients.map((i) => i.nom).join(" ");
+  const names = fields.ingredients.map((i) => i.name).join(" ");
   // On cherche aussi dans le titre du groupe : « pâte » retrouve les étapes
   // rangées sous « La pâte ».
-  const etapes = champs.etapes
-    .map((e) => (e.groupe ? `${e.groupe} ${e.texte}` : e.texte))
+  const steps = fields.steps
+    .map((e) => (e.group ? `${e.group} ${e.text}` : e.text))
     .join(" ");
-  const cible = normaliser(`${champs.titre} ${noms} ${champs.tips} ${etapes}`);
+  const cible = normalize(`${fields.title} ${names} ${fields.tips} ${steps}`);
   return cible.includes(q);
 }

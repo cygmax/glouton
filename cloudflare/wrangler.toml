@@ -1,22 +1,24 @@
-# Glouton — Worker Cloudflare : sert le build (../dist) + l'API /api/recettes (D1).
+# Glouton — Worker Cloudflare : sert le build (../dist) + l'API /api/recipes (D1).
 #
 # Mise en place (une fois) :
 #   1. Créer la base D1 :  npx wrangler d1 create glouton
-#      → copier le database_id ci-dessous.
+#      → copier le database_id ci-dessous. (La base garde le nom de l'app ;
+#      tables et colonnes sont en anglais, migration 0001_schema.sql.)
 #   2. Appliquer le schéma en production (depuis la racine du dépôt, --config est
 #      obligatoire ; depuis ce dossier, il est implicite) :
 #      npx wrangler d1 migrations apply glouton --remote --config cloudflare/wrangler.toml
-#      (en local, `wrangler dev` applique migrations/ automatiquement ; le worker
-#      fait aussi CREATE TABLE IF NOT EXISTS en sécurité).
-#   3. (optionnel) Poser le code d'accès de l'API :  npx wrangler secret put ACCES_CODE
-#   4. (recommandé) Verrou « compte » (utilisateur + mot de passe) devant tout le site :
-#      a. deno run -A cloudflare/ajouter-compte.ts  → pose un compte (nom + hash PBKDF2
-#         du mot de passe) dans la table D1 `comptes` (migration 0002, appliquée par
+#      (le worker fait aussi CREATE TABLE IF NOT EXISTS en sécurité).
+#   3. (optionnel) Poser le code d'accès de l'API :  npx wrangler secret put ACCESS_CODE
+#      (renommé depuis ACCES_CODE : poser ACCESS_CODE avec la même valeur, puis
+#      supprimer l'ancien secret).
+#   4. (recommandé) Verrou « compte » (username + password) devant tout le site :
+#      a. deno run -A cloudflare/add-account.ts  → pose un compte (name + hash PBKDF2
+#         du mot de passe) dans la table D1 `accounts` (schéma 0001, appliqué par
 #         le CI) ; dès qu'un compte existe, le Worker sert une page de connexion et
-#         exige une session signée. Supprimer un compte : DELETE FROM comptes WHERE nom='…'.
+#         exige une session signée. Supprimer : DELETE FROM accounts WHERE name='…'.
 #      b. npx wrangler secret put SESSION_SECRET  → clé HMAC de signature des cookies
-#         (32+ caractères aléatoires, ex. `openssl rand -hex 32`). Repli : ACCES_CODE.
-#      Routes publiques malgré le verrou : /api/sante et /api/connexion ; l'en-tête
+#         (32+ caractères aléatoires, ex. `openssl rand -hex 32`). Repli : ACCESS_CODE.
+#      Routes publiques malgré le verrou : /api/health et /api/login ; l'en-tête
 #      x-glouton-code reste accepté sur /api/* (synchro depuis file:// / Pages).
 #   5. Déployer :  npm run build:pwa  puis  npx wrangler deploy --config cloudflare/wrangler.toml
 #      En CI : .github/workflows/deploy-cloudflare.yml
@@ -25,7 +27,7 @@
 # Développement local :  npx wrangler dev --config cloudflare/wrangler.toml
 #   (avec la machine du projet : deno run -A npm:wrangler@4 dev --config cloudflare/wrangler.toml)
 #
-# Explorer la base :  npx wrangler d1 execute glouton --remote --command "SELECT modifie_le, length(json) FROM sauvegarde"
+# Explorer la base :  npx wrangler d1 execute glouton --remote --command "SELECT updated_at, length(json) FROM backup"
 name = "glouton"
 main = "worker.ts"
 compatibility_date = "2025-11-01"

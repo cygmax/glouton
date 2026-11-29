@@ -1,46 +1,46 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Essai, Recette } from "../types.ts";
-import { CLE_JOURNAL, ecrireTableau, lireTableau } from "../storage.ts";
+import type { JournalEntry, Recipe } from "../types.ts";
+import { KEY_JOURNAL, writeArray, readArray } from "../storage.ts";
 import {
-  modifierEssai,
-  retirerEssai,
-  synchroniserDepuisRecettes,
+  updateEntry,
+  removeEntry,
+  syncFromRecipes,
 } from "../lib/journal.ts";
-import { formaterDateLong } from "../lib/dates.ts";
+import { formatLongDate } from "../lib/dates.ts";
 
 type Props = {
-  recettes: Recette[];
+  recipes: Recipe[];
 };
 
-export function Journal({ recettes }: Props) {
-  const [journal, setJournal] = useState<Essai[]>(() =>
-    synchroniserDepuisRecettes(lireTableau<Essai>(CLE_JOURNAL), recettes),
+export function Journal({ recipes }: Props) {
+  const [journal, setEntries] = useState<JournalEntry[]>(() =>
+    syncFromRecipes(readArray<JournalEntry>(KEY_JOURNAL), recipes),
   );
-  const [edition, setEdition] = useState<string | null>(null);
-  const [brouillon, setBrouillon] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
 
-  useEffect(() => ecrireTableau(CLE_JOURNAL, journal), [journal]);
+  useEffect(() => writeArray(KEY_JOURNAL, journal), [journal]);
 
   // Recettes modifiées ailleurs (bouton « faite aujourd'hui ») -> resynchronise.
   useEffect(() => {
-    setJournal((j) => synchroniserDepuisRecettes(j, recettes));
-  }, [recettes]);
+    setEntries((j) => syncFromRecipes(j, recipes));
+  }, [recipes]);
 
-  const recettesParId = useMemo(() => new Map(recettes.map((r) => [r.id, r])), [recettes]);
+  const recipesById = useMemo(() => new Map(recipes.map((r) => [r.id, r])), [recipes]);
 
-  const entrees = useMemo(
+  const entries = useMemo(
     () => [...journal].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)),
     [journal],
   );
 
-  function commencerEdition(e: Essai) {
-    setEdition(e.id);
-    setBrouillon(e.commentaire);
+  function startEditing(e: JournalEntry) {
+    setEditing(e.id);
+    setDraft(e.comment);
   }
 
-  function enregistrerEdition(id: string) {
-    setJournal((j) => modifierEssai(j, id, brouillon.trim()));
-    setEdition(null);
+  function saveEditing(id: string) {
+    setEntries((j) => updateEntry(j, id, draft.trim()));
+    setEditing(null);
   }
 
   return (
@@ -51,19 +51,19 @@ export function Journal({ recettes }: Props) {
         Ajoute un commentaire : raté, trop salé, version améliorée…
       </p>
 
-      {entrees.length === 0 ? (
+      {entries.length === 0 ? (
         <p className="vide">Aucune entrée pour le moment.</p>
       ) : (
         <ul className="journal-liste">
-          {entrees.map((e) => {
-            const r = recettesParId.get(e.recette_id);
+          {entries.map((e) => {
+            const r = recipesById.get(e.recipe_id);
             return (
               <li className="journal-item" key={e.id}>
                 <div className="journal-ligne">
-                  <span className="journal-date">{formaterDateLong(e.date)}</span>
+                  <span className="journal-date">{formatLongDate(e.date)}</span>
                   {r ? (
-                    <a className="journal-recette" href={`#/recette/${r.id}`}>
-                      {r.titre}
+                    <a className="journal-recette" href={`#/recipe/${r.id}`}>
+                      {r.title}
                     </a>
                   ) : (
                     <span className="journal-recette supprimée">recette supprimée</span>
@@ -73,7 +73,7 @@ export function Journal({ recettes }: Props) {
                       className="bouton-mini"
                       aria-label="Modifier le commentaire"
                       title="Modifier le commentaire"
-                      onClick={() => commencerEdition(e)}
+                      onClick={() => startEditing(e)}
                     >
                       ✎
                     </button>
@@ -81,31 +81,31 @@ export function Journal({ recettes }: Props) {
                       className="bouton-mini"
                       aria-label="Supprimer cette entrée"
                       title="Supprimer"
-                      onClick={() => setJournal((j) => retirerEssai(j, e.id))}
+                      onClick={() => setEntries((j) => removeEntry(j, e.id))}
                     >
                       ✕
                     </button>
                   </span>
                 </div>
-                {edition === e.id ? (
+                {editing === e.id ? (
                   <div className="journal-edit">
                     <textarea
-                      value={brouillon}
+                      value={draft}
                       aria-label="Commentaire de cet essai"
                       placeholder="Ce qui s'est passé…"
-                      onChange={(ev) => setBrouillon(ev.target.value)}
+                      onChange={(ev) => setDraft(ev.target.value)}
                     />
                     <div className="reglages-actions">
-                      <button className="bouton principal" onClick={() => enregistrerEdition(e.id)}>
+                      <button className="bouton principal" onClick={() => saveEditing(e.id)}>
                         Enregistrer
                       </button>
-                      <button className="bouton" onClick={() => setEdition(null)}>
+                      <button className="bouton" onClick={() => setEditing(null)}>
                         Annuler
                       </button>
                     </div>
                   </div>
                 ) : (
-                  e.commentaire !== "" && <p className="journal-commentaire">{e.commentaire}</p>
+                  e.comment !== "" && <p className="journal-commentaire">{e.comment}</p>
                 )}
               </li>
             );

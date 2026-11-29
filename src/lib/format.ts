@@ -1,8 +1,8 @@
-import type { Recette } from "../types.ts";
+import type { Recipe } from "../types.ts";
 
 /** Durée totale d'une recette en minutes (préparation + cuisson + repos). */
-export function dureeTotale(r: Recette): number {
-  return r.duree_preparation + r.duree_cuisson + r.temps_repos;
+export function totalDuration(r: Recipe): number {
+  return r.prep_time + r.cook_time + r.rest_time;
 }
 
 /**
@@ -13,7 +13,7 @@ export function dureeTotale(r: Recette): number {
  *  90  -> "1 h 30"
  *  150 -> "2 h 30"
  */
-export function formaterDuree(minutes: number): string {
+export function formatDuration(minutes: number): string {
   if (!Number.isFinite(minutes) || minutes <= 0) return "—";
   const total = Math.round(minutes);
   const h = Math.floor(total / 60);
@@ -24,17 +24,17 @@ export function formaterDuree(minutes: number): string {
 }
 
 /** Durée totale prépa + cuisson + repos, formatée. */
-export function formaterDureeTotale(
-  preparation: number,
-  cuisson: number,
-  repos: number,
+export function formatTotalDuration(
+  prep: number,
+  cook: number,
+  rest: number,
 ): string {
-  return formaterDuree(preparation + cuisson + repos);
+  return formatDuration(prep + cook + rest);
 }
 
 /** Formate une quantité d'ingrédient, virgule française, « à volonté » si null. */
-export function formaterQuantite(quantite: number | null, unite: string): string {
-  if (quantite === null) return "à volonté";
-  const nombre = String(quantite).replace(".", ",");
-  return unite ? `${nombre} ${unite}` : nombre;
+export function formatQuantity(quantity: number | null, unit: string): string {
+  if (quantity === null) return "à volonté";
+  const count = String(quantity).replace(".", ",");
+  return unit ? `${count} ${unit}` : count;
 }

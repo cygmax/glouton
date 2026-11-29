@@ -1,38 +1,38 @@
 import { describe, it, expect } from "vitest";
-import { nomFichierRecette, recetteEnTexte } from "../src/lib/partage.ts";
-import { etape } from "./testutils.ts";
-import type { Recette } from "../src/types.ts";
+import { recipeFileName, recipeToText } from "../src/lib/share.ts";
+import { step } from "./testutils.ts";
+import type { Recipe } from "../src/types.ts";
 
-const r: Recette = {
+const r: Recipe = {
   id: "r1",
-  titre: "Tarte au citron meringuée",
+  title: "Tarte au citron meringuée",
   ingredients: [
-    { id: "i1", nom: "sucre", quantite: 150, unite: "g" },
-    { id: "i2", nom: "sel", quantite: null, unite: "" },
+    { id: "i1", name: "sucre", quantity: 150, unit: "g" },
+    { id: "i2", name: "sel", quantity: null, unit: "" },
   ],
-  etapes: [etape("Cuire la pâte.", null, 20), etape("Garnir et enfourner.")],
-  difficulte: "moyen",
-  categorie: "patisserie",
-  duree_preparation: 40,
-  duree_cuisson: 30,
-  temps_repos: 0,
-  portions: 8,
+  steps: [step("Cuire la pâte.", null, 20), step("Garnir et enfourner.")],
+  difficulty: "medium",
+  category: "pastry",
+  prep_time: 40,
+  cook_time: 30,
+  rest_time: 0,
+  servings: 8,
   tips: "Zester deux citrons.",
   note: 5,
-  favori: true,
+  favorite: true,
   source: "Mamie",
-  essais: 4,
-  derniere_fois: null,
-  cree_le: "2026-01-01T00:00:00.000Z",
-  modifie_le: "2026-01-01T00:00:00.000Z",
+  times_made: 4,
+  last_made_at: null,
+  created_at: "2026-01-01T00:00:00.000Z",
+  updated_at: "2026-01-01T00:00:00.000Z",
 };
 
 describe("recetteEnTexte", () => {
   it("contient le titre, les métadonnées et les étapes numérotées", () => {
-    const t = recetteEnTexte(r);
+    const t = recipeToText(r);
     expect(t).toContain("Tarte au citron meringuée");
     expect(t).toContain("Pâtisserie");
-    expect(t).toContain("moyen");
+    expect(t).toContain("Moyen");
     expect(t).toContain("1 h 10");
     expect(t).toContain("pour 8 personnes");
     expect(t).toContain("★ 5/5");
@@ -43,27 +43,27 @@ describe("recetteEnTexte", () => {
   });
 
   it("met les quantités à l'échelle selon les portions demandées", () => {
-    const t = recetteEnTexte(r, 4); // 8 -> 4 = moitié
+    const t = recipeToText(r, 4); // 8 -> 4 = moitié
     expect(t).toContain("sucre — 75 g");
     expect(t).toContain("pour 4 personnes");
     expect(t).toContain("sel — à volonté");
   });
 
   it("retombe sur les portions de la recette sans argument", () => {
-    expect(recetteEnTexte(r)).toContain("sucre — 150 g");
+    expect(recipeToText(r)).toContain("sucre — 150 g");
   });
 
   it("affiche un titre par groupe quand les étapes sont rangées", () => {
-    const groupee: Recette = {
+    const grouped: Recipe = {
       ...r,
-      etapes: [
-        etape("Pétrir.", "La pâte"),
-        etape("Laisser lever.", "La pâte"),
-        etape("Étaler la farce.", "La farce"),
-        etape("Souffler."), // sans groupe : pas de titre
+      steps: [
+        step("Pétrir.", "La pâte"),
+        step("Laisser lever.", "La pâte"),
+        step("Étaler la farce.", "La farce"),
+        step("Souffler."), // sans groupe : pas de titre
       ],
     };
-    const t = recetteEnTexte(groupee);
+    const t = recipeToText(grouped);
     expect(t).toContain("La pâte :");
     expect(t).toContain("La farce :");
     expect(t).toContain("1. Pétrir.");
@@ -77,9 +77,9 @@ describe("recetteEnTexte", () => {
 
 describe("nomFichierRecette", () => {
   it("produit un slug propre", () => {
-    expect(nomFichierRecette(r)).toBe("recette-tarte-au-citron-meringuee.json");
+    expect(recipeFileName(r)).toBe("recette-tarte-au-citron-meringuee.json");
   });
   it("gère un titre vide", () => {
-    expect(nomFichierRecette({ ...r, titre: "???" })).toBe("recette-sans-titre.json");
+    expect(recipeFileName({ ...r, title: "???" })).toBe("recette-sans-titre.json");
   });
 });

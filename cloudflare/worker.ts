@@ -4,132 +4,139 @@
  * Deux rôles :
  *  1. Servir le site (build Vite dans ../dist, binding ASSETS) — remplace
  *     l'hébergement GitHub Pages.
- *  2. Une petite API JSON adossée à D1 (binding DB, table `sauvegarde`) pour
+ *  2. Une petite API JSON adossée à D1 (binding DB, table `backup`) pour
  *     synchroniser le carnet :
- *       GET  /api/sante      → { ok: true } (sonde, publique)
- *       GET  /api/recettes   → la sauvegarde du carnet (enveloppe versionnée)
- *       PUT  /api/recettes   → remplace la sauvegarde (corps validé comme un import)
+ *       GET  /api/health     → { ok: true, locked: bool } (sonde, publique)
+ *       GET  /api/recipes    → la backup du carnet (enveloppe v3)
+ *       PUT  /api/recipes    → remplace la backup (corps validé comme un import)
  *
- * Si le secret ACCES_CODE est posé (wrangler secret put ACCES_CODE), toutes les
- * routes /api/* (sauf /api/sante et /api/connexion) exigent l'en-tête
+ * Si le secret ACCESS_CODE est posé (wrangler secret put ACCESS_CODE), toutes les
+ * routes /api/* (sauf /api/health et /api/login) exigent l'en-tête
  * `x-glouton-code`.
  *
- * Verrou « comptes » (optionnel) : dès qu'un compte est posé en D1 (table
- * `comptes`, via cloudflare/ajouter-compte.ts : nom d'utilisateur + hash PBKDF2
- * du mot de passe), tout le site et toute l'API exigent une session — cookie
+ * Verrou « compte » (optionnel) : dès qu'un compte est posé en D1 (table
+ * `accounts`, via cloudflare/add-account.ts : name + hash PBKDF2 du mot de
+ * passe), tout le site et toute l'API exigent une session — cookie
  * `glouton_session` signé en HMAC-SHA-256 avec le secret SESSION_SECRET (voir
- * cloudflare/acces.ts). La page de connexion (utilisateur + mot de passe) est
- * servie par le Worker :
- *   POST /api/connexion    { "utilisateur": "...", "mot_de_passe": "..." } → cookie (30 jours)
- *   POST /api/deconnexion  → expire le cookie
- * Seuls les utilisateurs référencés dans `comptes` peuvent se connecter.
- * /api/sante reste public (sonde) ; l'en-tête x-glouton-code reste accepté sur
+ * cloudflare/auth.ts). La page de connexion (username + password) est servie
+ * par le Worker :
+ *   POST /api/login    { "username": "...", "password": "..." } → cookie (30 jours)
+ *   POST /api/logout   → expire le cookie
+ * Seuls les utilisateurs référencés dans `accounts` peuvent se connecter.
+ * /api/health reste public (sonde) ; l'en-tête x-glouton-code reste accepté sur
  * l'API, notamment pour la synchro depuis la version fichier unique (file://).
  *
- * L'app reste « local-first » : le cloud n'est qu'une sauvegarde/synchro
+ * L'app reste « local-first » : le cloud n'est qu'une backup/synchro
  * optionnelle, jamais une dépendance.
  */
-import { importerJSON } from "../src/storage.ts";
-import type { Recette } from "../src/types.ts";
-import { DUREE_SESSION_MS, signerSession, verifierMotDePasse, verifierSession } from "./acces.ts";
+import { importJSON } from "../src/storage.ts";
+import type { Recipe } from "../src/types.ts";
+import { SESSION_DURATION_MS, signerSession, verifyPassword, verifySession } from "./auth.ts";
 
 /** Statement D1 : `bind()` renvoie un nouveau statement, `first`/`run` l'exécutent. */
-export type StatementD1 = {
-  bind(...args: unknown[]): StatementD1;
+export type D1Statement = {
+  bind(...args: unknown[]): D1Statement;
   first<T = unknown>(): Promise<T | null>;
   run(): Promise<unknown>;
 };
 
 /** Bindings du Worker (définis dans wrangler.toml). Types minimaux, sans @cloudflare/workers-types. */
 export type Env = {
-  /** Base D1 (SQLite managé). On ne garde qu'une ligne : la sauvegarde JSON du carnet. */
-  DB: { prepare(sql: string): StatementD1 };
+  /** Base D1 (SQLite managé). On ne garde qu'une ligne : la backup JSON du carnet. */
+  DB: { prepare(sql: string): D1Statement };
   ASSETS?: { fetch(request: Request): Promise<Response> };
   /** Secret optionnel : code d'accès exigé sur /api/* via l'en-tête x-glouton-code. */
-  ACCES_CODE?: string;
-  /** Secret de signature des cookies de session (verrou). Repli : ACCES_CODE. */
+  ACCESS_CODE?: string;
+  /** Secret de signature des cookies de session (verrou). Repli : ACCESS_CODE. */
   SESSION_SECRET?: string;
 };
 
-const TAILLE_MAX = 5_000_000; // 5 Mo, comme l'import de fichier
-const EN_TETE_CODE = "x-glouton-code";
-const NOM_COOKIE_SESSION = "glouton_session";
+const MAX_BODY_SIZE = 5_000_000; // 5 Mo, comme l'import de fichier
+const ACCESS_HEADER = "x-glouton-code";
+const SESSION_COOKIE = "glouton_session";
 /**
- * Repli si ni SESSION_SECRET ni ACCES_CODE : clé éphémère par isolate (sessions
+ * Repli si ni SESSION_SECRET ni ACCESS_CODE : clé éphémère par isolate (sessions
  * invalidées au redémarrage). Générée à la première requête, PAS dans le scope
  * global — Cloudflare y interdit crypto.randomUUID()/getRandomValues.
  */
-let cleEphemera: string | null = null;
+let ephemeralKey: string | null = null;
 
-function cleSession(env: Env): string {
+function sessionKey(env: Env): string {
   if (env.SESSION_SECRET) return env.SESSION_SECRET;
-  if (env.ACCES_CODE) return env.ACCES_CODE;
-  cleEphemera ??= crypto.randomUUID();
-  return cleEphemera;
+  if (env.ACCESS_CODE) return env.ACCESS_CODE;
+  ephemeralKey ??= crypto.randomUUID();
+  return ephemeralKey;
 }
 
 /** Tombstone de suppression : permet de propager les suppressions entre appareils. */
-type Suppression = { id: string; supprime_le: string };
+type Tombstone = { id: string; deleted_at: string };
 
 /** Valide la liste des suppressions (champ optionnel de l'enveloppe). */
-function validerSupprimes(v: unknown): Suppression[] {
+function validateTombstones(v: unknown): Tombstone[] {
   if (!Array.isArray(v)) return [];
-  const liste: Suppression[] = [];
+  const list: Tombstone[] = [];
   for (const s of v) {
     if (typeof s === "object" && s !== null) {
       const o = s as Record<string, unknown>;
-      if (typeof o.id === "string" && o.id !== "" && typeof o.supprime_le === "string") {
-        liste.push({ id: o.id, supprime_le: o.supprime_le });
+      if (typeof o.id === "string" && o.id !== "") {
+        // Accepte la clé courante (deleted_at) et l'ancienne clé française (supprime_le).
+        const at =
+          typeof o.deleted_at === "string"
+            ? o.deleted_at
+            : typeof o.supprime_le === "string"
+              ? o.supprime_le
+              : null;
+        if (at !== null) list.push({ id: o.id, deleted_at: at });
       }
     }
   }
-  return liste;
+  return list;
 }
 
 /** Sécurité : le schéma existe même si les migrations D1 n'ont pas été appliquées. */
-async function assurerSchema(env: Env): Promise<void> {
+async function ensureSchema(env: Env): Promise<void> {
   await env.DB.prepare(
-    "CREATE TABLE IF NOT EXISTS sauvegarde (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, modifie_le TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS backup (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, updated_at TEXT NOT NULL)",
   ).run();
   await env.DB.prepare(
-    "CREATE TABLE IF NOT EXISTS comptes (nom TEXT PRIMARY KEY COLLATE NOCASE, hash TEXT NOT NULL, mis_a_jour_le TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS accounts (name TEXT PRIMARY KEY COLLATE NOCASE, hash TEXT NOT NULL, updated_at TEXT NOT NULL)",
   ).run();
 }
 
 /** Le verrou est actif dès qu'au moins un compte est référencé en D1. */
-async function verrouActif(env: Env): Promise<boolean> {
-  await assurerSchema(env);
-  const ligne = await env.DB.prepare("SELECT nom FROM comptes LIMIT 1").first<{ nom: string }>();
+async function lockActive(env: Env): Promise<boolean> {
+  await ensureSchema(env);
+  const ligne = await env.DB.prepare("SELECT name FROM accounts LIMIT 1").first<{ name: string }>();
   return ligne !== null;
 }
 
 /** Le cookie de session existe, a une signature valide et n'est pas expiré. */
-async function sessionValide(request: Request, env: Env): Promise<boolean> {
+async function hasValidSession(request: Request, env: Env): Promise<boolean> {
   const cookie = request.headers.get("cookie");
   if (!cookie) return false;
-  for (const partie of cookie.split(";")) {
-    const egale = partie.indexOf("=");
-    if (egale > 0 && partie.slice(0, egale).trim() === NOM_COOKIE_SESSION) {
-      return await verifierSession(partie.slice(egale + 1).trim(), cleSession(env));
+  for (const part of cookie.split(";")) {
+    const egale = part.indexOf("=");
+    if (egale > 0 && part.slice(0, egale).trim() === SESSION_COOKIE) {
+      return await verifySession(part.slice(egale + 1).trim(), sessionKey(env));
     }
   }
   return false;
 }
 
-async function lireSauvegarde(env: Env): Promise<string | null> {
-  await assurerSchema(env);
-  const ligne = await env.DB.prepare("SELECT json FROM sauvegarde WHERE id = 1").first<{
+async function readBackup(env: Env): Promise<string | null> {
+  await ensureSchema(env);
+  const ligne = await env.DB.prepare("SELECT json FROM backup WHERE id = 1").first<{
     json: string;
   }>();
   return ligne?.json ?? null;
 }
 
-async function ecrireSauvegarde(env: Env, json: string, modifieLe: string): Promise<void> {
-  await assurerSchema(env);
+async function writeBackup(env: Env, json: string, updatedAt: string): Promise<void> {
+  await ensureSchema(env);
   await env.DB.prepare(
-    "INSERT INTO sauvegarde (id, json, modifie_le) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json, modifie_le = excluded.modifie_le",
+    "INSERT INTO backup (id, json, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
   )
-    .bind(json, modifieLe)
+    .bind(json, updatedAt)
     .run();
 }
 
@@ -144,84 +151,84 @@ function cors(): Record<string, string> {
 }
 
 function json(data: unknown, statut = 200): Response {
-  return jsonAvecEnTetes(data, statut, {});
+  return jsonWithHeaders(data, statut, {});
 }
 
-function jsonAvecEnTetes(data: unknown, statut: number, enTetes: Record<string, string>): Response {
+function jsonWithHeaders(data: unknown, statut: number, extraHeaders: Record<string, string>): Response {
   return new Response(JSON.stringify(data), {
     status: statut,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
       ...cors(),
-      ...enTetes,
+      ...extraHeaders,
     },
   });
 }
 
-function cookieSession(valeur: string, maxAgeSecondes: number): string {
-  return `${NOM_COOKIE_SESSION}=${valeur}; Path=/; Max-Age=${maxAgeSecondes}; HttpOnly; Secure; SameSite=Strict`;
+function sessionCookieValue(value: string, maxAgeSecondes: number): string {
+  return `${SESSION_COOKIE}=${value}; Path=/; Max-Age=${maxAgeSecondes}; HttpOnly; Secure; SameSite=Strict`;
 }
 
 /**
  * Autorise l'API : en-tête x-glouton-code valide, OU session signée valide.
- * Sans ACCES_CODE posé et sans verrou actif, l'API reste ouverte (historique).
+ * Sans ACCESS_CODE posé et sans verrou actif, l'API reste ouverte (historique).
  */
-async function autorise(request: Request, env: Env): Promise<boolean> {
-  if (env.ACCES_CODE && request.headers.get(EN_TETE_CODE) === env.ACCES_CODE) return true;
-  if (await sessionValide(request, env)) return true;
-  if (!env.ACCES_CODE && !(await verrouActif(env))) return true;
+async function isAuthorized(request: Request, env: Env): Promise<boolean> {
+  if (env.ACCESS_CODE && request.headers.get(ACCESS_HEADER) === env.ACCESS_CODE) return true;
+  if (await hasValidSession(request, env)) return true;
+  if (!env.ACCESS_CODE && !(await lockActive(env))) return true;
   return false;
 }
 
 /** POST /api/connexion : vérifie le couple utilisateur/mot de passe (hash PBKDF2 en D1) et pose le cookie signé. */
-async function gererConnexion(request: Request, env: Env): Promise<Response> {
-  let corps: unknown;
+async function handleLogin(request: Request, env: Env): Promise<Response> {
+  let payload: unknown;
   try {
-    corps = await request.json();
+    payload = await request.json();
   } catch {
-    return json({ erreur: "JSON invalide." }, 400);
+    return json({ error: "JSON invalide." }, 400);
   }
-  const utilisateur = (corps as { utilisateur?: unknown } | null)?.utilisateur;
-  const mdp = (corps as { mot_de_passe?: unknown } | null)?.mot_de_passe;
-  if (typeof utilisateur !== "string" || utilisateur.trim() === "") {
-    return json({ erreur: "Champ « utilisateur » requis." }, 400);
+  const username = (payload as { username?: unknown } | null)?.username;
+  const password = (payload as { password?: unknown } | null)?.password;
+  if (typeof username !== "string" || username.trim() === "") {
+    return json({ error: "Champ « utilisateur » requis." }, 400);
   }
-  if (typeof mdp !== "string" || mdp === "") {
-    return json({ erreur: "Champ « mot_de_passe » requis." }, 400);
+  if (typeof password !== "string" || password === "") {
+    return json({ error: "Champ « mot_de_passe » requis." }, 400);
   }
-  await assurerSchema(env);
-  if (!(await verrouActif(env))) {
+  await ensureSchema(env);
+  if (!(await lockActive(env))) {
     return json(
       {
-        erreur:
-          "Aucun compte n'est défini côté serveur : lance `deno run -A cloudflare/ajouter-compte.ts` puis applique la commande wrangler affichée.",
+        error:
+          "Aucun compte n'est défini côté serveur : lance `deno run -A cloudflare/add-account.ts` puis applique la commande wrangler affichée.",
       },
       503,
     );
   }
-  const ligne = await env.DB.prepare("SELECT hash FROM comptes WHERE nom = ? COLLATE NOCASE")
-    .bind(utilisateur.trim())
+  const ligne = await env.DB.prepare("SELECT hash FROM accounts WHERE name = ? COLLATE NOCASE")
+    .bind(username.trim())
     .first<{ hash: string }>();
   // Message identique pour « utilisateur inconnu » et « mauvais mot de passe » :
   // ne pas révéler quels noms sont référencés.
-  if (!ligne || !(await verifierMotDePasse(mdp, ligne.hash))) {
-    return json({ erreur: "Utilisateur inconnu ou mot de passe incorrect." }, 401);
+  if (!ligne || !(await verifyPassword(password, ligne.hash))) {
+    return json({ error: "Utilisateur inconnu ou mot de passe incorrect." }, 401);
   }
-  const expireLe = Math.floor((Date.now() + DUREE_SESSION_MS) / 1000);
-  const valeur = await signerSession(cleSession(env), expireLe);
-  return jsonAvecEnTetes({ ok: true }, 200, {
-    "set-cookie": cookieSession(valeur, Math.floor(DUREE_SESSION_MS / 1000)),
+  const expiresAt = Math.floor((Date.now() + SESSION_DURATION_MS) / 1000);
+  const value = await signerSession(sessionKey(env), expiresAt);
+  return jsonWithHeaders({ ok: true }, 200, {
+    "set-cookie": sessionCookieValue(value, Math.floor(SESSION_DURATION_MS / 1000)),
   });
 }
 
 /** POST /api/deconnexion : expire le cookie de session. */
-function gererDeconnexion(): Response {
-  return jsonAvecEnTetes({ ok: true }, 200, { "set-cookie": cookieSession("", 0) });
+function handleLogout(): Response {
+  return jsonWithHeaders({ ok: true }, 200, { "set-cookie": sessionCookieValue("", 0) });
 }
 
 /** Page de connexion servie par le Worker quand le verrou est actif et la session absente. */
-function pageConnexion(): Response {
+function loginPage(): Response {
   const html = `<!doctype html>
 <html lang="fr">
 <head>
@@ -262,17 +269,17 @@ document.getElementById("f").addEventListener("submit", function (e) {
   e.preventDefault();
   var err = document.getElementById("err");
   err.hidden = true;
-  fetch("/api/connexion", {
+  fetch("/api/login", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      utilisateur: document.getElementById("user").value,
-      mot_de_passe: document.getElementById("mdp").value
+      username: document.getElementById("user").value,
+      password: document.getElementById("mdp").value
     })
   }).then(function (res) {
     if (res.ok) { location.reload(); return; }
     res.json().catch(function () { return null; }).then(function (data) {
-      err.textContent = (data && data.erreur) ? data.erreur : "Connexion impossible (" + res.status + ").";
+      err.textContent = (data && data.error) ? data.error : "Connexion impossible (" + res.status + ").";
       err.hidden = false;
     });
   }).catch(function () {
@@ -289,92 +296,101 @@ document.getElementById("f").addEventListener("submit", function (e) {
   });
 }
 
-async function gererApi(request: Request, env: Env, url: URL): Promise<Response> {
+async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: cors() });
   }
 
-  if (url.pathname === "/api/sante") {
+  if (url.pathname === "/api/health") {
     // Sonde publique (détection d'origine côté client) : n'expose que l'état du verrou.
-    return json({ ok: true, service: "glouton", version: 3, verrou: await verrouActif(env) });
+    return json({ ok: true, service: "glouton", version: 4, locked: await lockActive(env) });
   }
 
-  if (url.pathname === "/api/connexion" && request.method === "POST") {
-    return await gererConnexion(request, env);
+  if (url.pathname === "/api/login" && request.method === "POST") {
+    return await handleLogin(request, env);
   }
 
-  if (url.pathname === "/api/deconnexion" && request.method === "POST") {
-    return gererDeconnexion();
+  if (url.pathname === "/api/logout" && request.method === "POST") {
+    return handleLogout();
   }
 
-  if (!(await autorise(request, env))) {
-    return json({ erreur: "Authentification requise : session expirée ou code d'accès invalide." }, 401);
+  if (!(await isAuthorized(request, env))) {
+    return json({ error: "Authentification requise : session expirée ou code d'accès invalide." }, 401);
   }
 
-  if (url.pathname === "/api/recettes" && request.method === "GET") {
-    const brut = await lireSauvegarde(env);
-    if (brut === null) return json({ version: 2, recettes: [] });
+  if (url.pathname === "/api/recipes" && request.method === "GET") {
+    const raw = await readBackup(env);
+    if (raw === null) return json({ version: 3, recipes: [] });
     try {
-      return json(JSON.parse(brut));
+      const stored = JSON.parse(raw) as Record<string, unknown>;
+      // Normalise l'enveloppe en v3 (accepte les anciennes clés françaises v2 : recettes/supprimes/modifie_le).
+      const envelope = Array.isArray(stored) ? { recipes: stored } : stored;
+      return json({
+        version: 3,
+        updated_at:
+          typeof envelope.updated_at === "string"
+            ? envelope.updated_at
+            : typeof envelope.modifie_le === "string"
+              ? envelope.modifie_le
+              : null,
+        recipes: envelope.recipes ?? envelope.recettes ?? [],
+        deleted: envelope.deleted ?? envelope.supprimes ?? [],
+      });
     } catch {
-      return json({ erreur: "Sauvegarde illisible côté serveur." }, 500);
+      return json({ error: "Sauvegarde illisible côté serveur." }, 500);
     }
   }
 
-  if (url.pathname === "/api/recettes" && request.method === "PUT") {
-    const texte = await request.text();
-    if (texte.length > TAILLE_MAX) {
-      return json({ erreur: "Corps trop volumineux (5 Mo max)." }, 413);
+  if (url.pathname === "/api/recipes" && request.method === "PUT") {
+    const text = await request.text();
+    if (text.length > MAX_BODY_SIZE) {
+      return json({ error: "Corps trop volumineux (5 Mo max)." }, 413);
     }
-    let brut: unknown;
+    let raw: unknown;
     try {
-      brut = JSON.parse(texte);
+      raw = JSON.parse(text);
     } catch {
-      return json({ erreur: "JSON invalide." }, 400);
+      return json({ error: "JSON invalide." }, 400);
     }
-    // Enveloppe { version, recettes, supprimes? } ou ancien tableau nu.
-    const enveloppe = Array.isArray(brut) ? { recettes: brut } : (brut as Record<string, unknown>);
-    let recettes: Recette[];
+    // Enveloppe { version, recipes, deleted? } (accepte les anciennes clés françaises) ou tableau nu.
+    const envelope = Array.isArray(raw) ? { recipes: raw } : (raw as Record<string, unknown>);
+    let recipes: Recipe[];
     try {
-      recettes = importerJSON(JSON.stringify(enveloppe.recettes ?? [])); // même validation qu'un import
+      recipes = importJSON(JSON.stringify(envelope.recipes ?? envelope.recettes ?? [])); // même validation qu'un import
     } catch (e) {
-      return json({ erreur: e instanceof Error ? e.message : "JSON invalide." }, 400);
+      return json({ error: e instanceof Error ? e.message : "JSON invalide." }, 400);
     }
-    const supprimes = validerSupprimes(enveloppe.supprimes);
-    const maintenant = new Date().toISOString();
-    await ecrireSauvegarde(
-      env,
-      JSON.stringify({ version: 2, modifie_le: maintenant, recettes, supprimes }),
-      maintenant,
-    );
-    return json({ ok: true, total: recettes.length, supprimes: supprimes.length });
+    const tombstones = validateTombstones(envelope.deleted ?? envelope.supprimes);
+    const now = new Date().toISOString();
+    await writeBackup(env, JSON.stringify({ version: 3, updated_at: now, recipes, deleted: tombstones }), now);
+    return json({ ok: true, total: recipes.length, deleted: tombstones.length });
   }
 
-  return json({ erreur: "Route inconnue." }, 404);
+  return json({ error: "Route inconnue." }, 404);
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
-      return await traiter(request, env);
+      return await dispatch(request, env);
     } catch (e) {
       // Jamais de 500 « nue » de workerd : le JSON est lisible par la page de
       // connexion et console.error part dans `wrangler tail` / les logs CF.
       console.error("Erreur interne Glouton :", e);
       return json(
-        { erreur: `Erreur interne côté serveur : ${e instanceof Error ? e.message : String(e)}` },
+        { error: `Erreur interne côté serveur : ${e instanceof Error ? e.message : String(e)}` },
         500,
       );
     }
   },
 };
 
-async function traiter(request: Request, env: Env): Promise<Response> {
+async function dispatch(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
-  if (url.pathname.startsWith("/api/")) return await gererApi(request, env, url);
+  if (url.pathname.startsWith("/api/")) return await handleApi(request, env, url);
   // Verrou « compte » : actif dès qu'un compte est référencé en D1.
-  if (await verrouActif(env) && !(await sessionValide(request, env))) {
-    if (request.method === "GET" || request.method === "HEAD") return pageConnexion();
+  if (await lockActive(env) && !(await hasValidSession(request, env))) {
+    if (request.method === "GET" || request.method === "HEAD") return loginPage();
     return new Response("Authentification requise.", {
       status: 401,
       headers: { "content-type": "text/plain; charset=utf-8" },

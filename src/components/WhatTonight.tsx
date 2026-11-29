@@ -1,32 +1,32 @@
 import { useState } from "react";
-import type { Recette } from "../types.ts";
-import { proposer } from "../lib/tirages.ts";
+import type { Recipe } from "../types.ts";
+import { suggest } from "../lib/draws.ts";
 
 type Props = {
-  recettes: Recette[];
+  recipes: Recipe[];
 };
 
-const CHOIX_RAPIDES = [15, 30, 45, 60, 120];
+const QUICK_CHOICES = [15, 30, 45, 60, 120];
 
-export function QuoiCeSoir({ recettes }: Props) {
+export function WhatTonight({ recipes }: Props) {
   const [minutes, setMinutes] = useState("45");
-  const [tirages, setTirages] = useState<ReturnType<typeof proposer> | null>(null);
+  const [draws, setTirages] = useState<ReturnType<typeof suggest> | null>(null);
   const [message, setMessage] = useState("");
 
-  function tirer(valeur: string) {
-    const m = Number(valeur);
+  function draw(value: string) {
+    const m = Number(value);
     if (!Number.isFinite(m) || m <= 0) {
       setMessage("Indique un temps disponible en minutes.");
       return;
     }
     setMessage("");
-    const resultat = proposer(recettes, m);
-    if (resultat.length === 0) {
+    const result = suggest(recipes, m);
+    if (result.length === 0) {
       setMessage("Le carnet est vide : ajoute d'abord une recette.");
       setTirages(null);
       return;
     }
-    setTirages(resultat);
+    setTirages(result);
   }
 
   return (
@@ -49,19 +49,19 @@ export function QuoiCeSoir({ recettes }: Props) {
             onChange={(e) => setMinutes(e.target.value)}
           />
         </div>
-        <button className="bouton principal" onClick={() => tirer(minutes)}>
+        <button className="bouton principal" onClick={() => draw(minutes)}>
           Propose-moi
         </button>
       </div>
 
       <div className="reglages-actions" style={{ marginBottom: 20 }}>
-        {CHOIX_RAPIDES.map((m) => (
+        {QUICK_CHOICES.map((m) => (
           <button
             key={m}
             className="bouton"
             onClick={() => {
               setMinutes(String(m));
-              tirer(String(m));
+              draw(String(m));
             }}
           >
             {m} min
@@ -75,19 +75,19 @@ export function QuoiCeSoir({ recettes }: Props) {
         </p>
       )}
 
-      {tirages?.map((t) => (
-        <article className="tirage" key={t.recette.id}>
+      {draws?.map((t) => (
+        <article className="tirage" key={t.recipe.id}>
           <div className="titre">
-            {t.recette.favori && (
+            {t.recipe.favorite && (
               <span className="etoile" aria-hidden="true">
                 ★{" "}
               </span>
             )}
-            <a className="tirage-lien" href={`#/recette/${t.recette.id}`}>
-              {t.recette.titre}
+            <a className="tirage-lien" href={`#/recipe/${t.recipe.id}`}>
+              {t.recipe.title}
             </a>
           </div>
-          <div className="raison">{t.raison}</div>
+          <div className="raison">{t.reason}</div>
         </article>
       ))}
     </>

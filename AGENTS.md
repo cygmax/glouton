@@ -5,7 +5,7 @@
 Glouton est un **carnet de recettes de cuisine personnel**, local-first : les données vivent dans le navigateur, aucune donnée n'est obligatoirement envoyée sur Internet. PC et téléphone à égalité (mobile-first). Fonctionnalités : carnet avec recherche/filtres/tris, fiche détaillée avec sélecteur de portions, mode cuisine plein écran étape par étape, liste de courses agrégée, tirage « ce soir ? », export/import JSON. **Synchro optionnelle** avec un Worker Cloudflare (voir ci-dessous).
 
 - Stack : **React 19 + TypeScript strict + Vite 8**. Dépendances de production : uniquement `react` et `react-dom`. Dev : `vite`, `@vitejs/plugin-react`, `typescript`, `vitest`. **Pas de routeur** (navigation par hash `#/…` dans `App.tsx`), **pas de Tailwind** (CSS écrit à la main dans `src/styles.css`), **pas de state manager**. Appel réseau **uniquement** vers le Worker Cloudflare si la synchro est activée dans les réglages.
-- Persistance : **localStorage** (clé `glouton.recettes.v2`), via l'interface `Depot` de `src/storage.ts`. Recettes de démo semées au premier lancement (`src/data/demo.ts`).
+- Persistance : **localStorage** (clé `glouton.recipes.v3`, anciennes clés françaises relues/migrées), via l'interface `Store` de `src/storage.ts`. Recettes de démo semées au premier lancement (`src/data/demo.ts`).
 - Tests : **vitest** sur les fonctions pures de `src/lib/`, dans le dossier dédié **`tests/`** (`*.test.ts` + `testutils.ts` + fixtures ; `vitest.config.ts` pointe dessus). Le handler du Worker (`cloudflare/worker.ts`) y est testé aussi, avec une D1 mockée.
 
 ## Environnement d'exécution
@@ -30,11 +30,11 @@ npm run preview
 
 ## Cloudflare (hébergement + synchro optionnelle)
 
-- **Worker** `cloudflare/worker.ts` + `cloudflare/wrangler.toml` : sert le build `dist/` (binding `ASSETS`) et une API JSON en **D1** (binding `DB`, table `sauvegarde` dans `cloudflare/migrations/`) — `GET/PUT /api/recettes`, `GET /api/sante`. Si le secret `ACCES_CODE` est posé, l'API exige l'en-tête `x-glouton-code`. Domaine perso : `glouton.cygma.store` (custom domain dans `wrangler.toml`, zone `cygma.store` sur Cloudflare).
-- **Verrou « compte »** (optionnel) : `cloudflare/acces.ts` + table D1 `comptes` (migration `0002`, un compte = nom + hash PBKDF2-SHA-256 du mot de passe, posé via `deno run -A cloudflare/ajouter-compte.ts`). Dès qu'au moins un compte existe, le Worker sert une **page de connexion utilisateur + mot de passe** sur tout le site et exige un **cookie de session signé** (`glouton_session=<exp>.<HMAC>`, clé = secret `SESSION_SECRET`, repli `ACCES_CODE`, 30 jours) : `POST /api/connexion { utilisateur, mot_de_passe }` / `POST /api/deconnexion`, `/api/sante` reste public (sonde, champ `verrou: true`). Seuls les utilisateurs référencés dans `comptes` peuvent entrer (message identique pour user inconnu / mauvais mot de passe). L'en-tête `x-glouton-code` reste accepté sur `/api/*` pour la synchro depuis `file://`. Sans compte en D1, le site reste ouvert (rétrocompatible). Testé dans `tests/worker.test.ts`. **Piège** : `run_worker_first = true` est posé dans `[assets]` de `wrangler.toml` — sans lui, Cloudflare sert les assets AVANT le Worker et le verrou serait contourné.
+- **Worker** `cloudflare/worker.ts` + `cloudflare/wrangler.toml` : sert le build `dist/` (binding `ASSETS`) et une API JSON en **D1** (binding `DB`, tables `backup`/`accounts` dans `cloudflare/migrations/0001_schema.sql`) — `GET/PUT /api/recipes`, `GET /api/health`. Si le secret `ACCESS_CODE` est posé, l'API exige l'en-tête `x-glouton-code`. Domaine perso : `glouton.cygma.store` (custom domain dans `wrangler.toml`, zone `cygma.store` sur Cloudflare).
+- **Verrou « compte »** (optionnel) : `cloudflare/auth.ts` + table D1 `accounts` (schéma `0001`, un compte = `name` + hash PBKDF2-SHA-256 du mot de passe, posé via `deno run -A cloudflare/add-account.ts`). Dès qu'au moins un compte existe, le Worker sert une **page de connexion username + password** sur tout le site et exige un **cookie de session signé** (`glouton_session=<exp>.<HMAC>`, clé = secret `SESSION_SECRET`, repli `ACCESS_CODE`, 30 jours) : `POST /api/login { username, password }` / `POST /api/logout`, `/api/health` reste public (sonde, champ `locked: true`). Seuls les utilisateurs référencés dans `accounts` peuvent entrer (message identique pour user inconnu / mauvais mot de passe). L'en-tête `x-glouton-code` reste accepté sur `/api/*` pour la synchro depuis `file://`. Sans compte en D1, le site reste ouvert (rétrocompatible). Testé dans `tests/worker.test.ts`. **Piège** : `run_worker_first = true` est posé dans `[assets]` de `wrangler.toml` — sans lui, Cloudflare sert les assets AVANT le Worker et le verrou serait contourné.
 - **Mise en place** : `npx wrangler d1 create glouton` (copier le `database_id` dans `wrangler.toml`) + `npx wrangler d1 migrations apply glouton --remote --config cloudflare/wrangler.toml` (le `--config` est obligatoire hors de `cloudflare/`), la zone `cygma.store` active sur le compte Cloudflare, éventuellement `npx wrangler secret put ACCES_CODE`, puis `npm run deploy:cloud` (build PWA + `wrangler deploy`). En CI : `.github/workflows/deploy-cloudflare.yml` (secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`). L'ancien workflow GitHub Pages (`deploy.yml`) reste en place tant que la migration n'est pas confirmée.
 - **Dev local du Worker** : `npm run dev:cloud` (`wrangler dev --config cloudflare/wrangler.toml`) ; avec Deno : `deno run -A npm:wrangler@4 dev --config cloudflare/wrangler.toml`.
-- **Côté client** : `src/lib/synchro.ts` (config `glouton.cloud.v1` en localStorage, `pousserVersCloud`/`tirerDepuisCloud`, `detecterOrigineWorker()` qui sonde `/api/sante` sur l'origine courante). `App.tsx` : si l'app est servie par le Worker et qu'aucune config n'existe, la synchro s'active **automatiquement** sur cette origine (les données partent en D1) ; sinon elle se règle dans Réglages. Au démarrage : pull + application des tombstones + fusion ; après chaque mutation : push (carnet + tombstones). Les **suppressions sont propagées** via des tombstones (`glouton.supprimes.v1` en local + champ `supprimes` de l'enveloppe cloud, conservés 90 jours) ; l'app marche sans serveur.
+- **Côté client** : `src/lib/sync.ts` (config `glouton.cloud.v1` en localStorage, `pushToCloud`/`pullFromCloud`, `detectWorkerOrigin()` qui sonde `/api/health` sur l'origine courante). `App.tsx` : si l'app est servie par le Worker et qu'aucune config n'existe, la synchro s'active **automatiquement** sur cette origine (les données partent en D1) ; sinon elle se règle dans Réglages. Au démarrage : pull + application des tombstones + fusion ; après chaque mutation : push (carnet + tombstones). Les **suppressions sont propagées** via des tombstones (`glouton.tombstones.v1` en local + champ `deleted` de l'enveloppe cloud v3, conservés 90 jours) ; l'app marche sans serveur.
 
 ```bash
 # Commandes Cloudflare utiles
@@ -68,28 +68,31 @@ src/
 ├── App.tsx              ← état de navigation local (useState), header/nav/footer, rend la vue active
 ├── styles.css           ← thème « carnet » en CSS pur : variables :root (crème/rouille), mobile-first,
 │                           @media print pour la fiche. Aucun framework CSS.
-├── types.ts             ← SOURCE DE VÉRITÉ du domaine : Difficulte, Categorie, Etape, Ingredient, Recette
-│                           + listes CATEGORIES / DIFFICULTES / UNITES + labelCategorie()
-├── storage.ts           ← interface Depot (lister/obtenir/creer/modifier/supprimer/remplacerTout)
-│                           + implémentation localStorage (clé glouton.recettes.v2, v1 migrée) + export/import JSON
+├── types.ts             ← SOURCE DE VÉRITÉ du domaine : Difficulty, Category, Step, Ingredient, Recipe,
+│                           JournalEntry + listes CATEGORIES / DIFFICULTIES / UNITS + categoryLabel()/
+│                           difficultyLabel() (labels UI français) + LEGACY_CATEGORY/LEGACY_DIFFICULTY
+├── storage.ts           ← interface Store (list/get/create/update/remove/replaceAll)
+│                           + localStorage (clé glouton.recipes.v3, v1/v2 françaises migrées) + export/import JSON v3
 ├── data/demo.ts         ← 3 recettes de démo semées au premier lancement
-├── lib/                 ← fonctions pures (recherche, portions, courses, format, tirages, …)
+├── lib/                 ← fonctions pures (search, portions, shopping, format, draws, sync, …)
 └── components/
-    ├── Carnet.tsx           ← liste + recherche + filtres (catégorie, difficulté) + 6 tris + favoris
-    ├── FicheRecette.tsx     ← fiche détaillée, sélecteur de portions, impression, « faite aujourd'hui »
-    ├── FormulaireRecette.tsx← ajout/modification (ingrédients en lignes, étapes réordonnables)
-    ├── ModeCuisine.tsx      ← plein écran, étape par étape, Wake Lock avec repli silencieux
-    ├── ListeCourses.tsx     ← agrégation + cases « acheté » persistantes
-    ├── QuoiCeSoir.tsx       ← tirage avec explication
-    └── Reglages.tsx         ← export / import JSON du carnet complet
+    ├── RecipeBook.tsx       ← liste + recherche + filtres (category, difficulty) + 6 tris + favoris + FAB « + »
+    ├── RecipeDetail.tsx     ← fiche détaillée, sélecteur de servings, impression, « faite aujourd'hui »
+    ├── RecipeForm.tsx       ← ajout/modification (ingredients en lignes, steps réordonnables)
+    ├── CookingMode.tsx      ← plein écran, étape par étape, Wake Lock avec repli silencieux
+    ├── ShoppingList.tsx     ← agrégation + cases « acheté » persistantes
+    ├── WhatTonight.tsx      ← tirage avec explication
+    └── Settings.tsx         ← export / import JSON du carnet complet
 tests/                   ← tests vitest, un *.test.ts par module de src/lib/
-├── testutils.ts         ← fabriques etape() / recetteTest()
+├── testutils.ts         ← fabriques step() / recipeTest()
 ├── qrcode.fixtures.json ← QR générés par la lib Python `qrcode` (référence)
 └── *.test.ts
 cloudflare/
-├── worker.ts            ← Worker : assets dist/ + API /api/recettes (D1), testé dans tests/worker.test.ts
-├── wrangler.toml        ← bindings ASSETS + DB (D1) + custom domain glouton.cygma.store
-└── migrations/          ← schéma D1 (table sauvegarde)
+├── worker.ts            ← Worker : assets dist/ + API /api/recipes + /api/health + /api/login (D1), testé dans tests/worker.test.ts
+├── auth.ts              ← hash PBKDF2 + cookie de session signé HMAC (verrou compte)
+├── add-account.ts       ← pose un compte dans D1 `accounts` (deno run -A cloudflare/add-account.ts)
+├── wrangler.toml        ← bindings ASSETS + DB (D1) + custom domain glouton.cygma.store + run_worker_first
+└── migrations/          ← schéma D1 anglais (0001_schema.sql : tables backup + accounts, copie des anciennes)
 .github/workflows/
 ├── deploy.yml           ← GitHub Pages (historique)
 └── deploy-cloudflare.yml← build PWA + wrangler deploy (secrets CLOUDFLARE_API_TOKEN/ACCOUNT_ID)
@@ -97,20 +100,20 @@ dist/                    ← build normal (servi par Pages OU par le Worker)
 glouton.html             ← fichier unique autonome (assembler.py)
 ```
 
-Flux de données : `App.tsx` détient la liste des recettes via le `Depot` (`storage.ts`) et la passe en props aux composants ; la navigation est un `useState<Vue>` local (« carnet » | « fiche » | « formulaire » | « cuisine » | « courses » | « soir » | « réglages »), **pas de react-router**. Les fonctions pures (recherche, portions, courses, format, tirages) vivent dans `src/lib/` et sont testées unitairement dans `tests/`.
+Flux de données : `App.tsx` détient la liste des recettes via le `Store` (`storage.ts`) et la passe en props aux composants ; la navigation est un `useState<View>` local (« book » | « recipe » | « form » | « cooking » | « shopping » | « tonight » | « settings », routes hash `#/recipe/<id>`, `#/new`, `#/edit/<id>`, `#/cooking/<id>`, `#/shopping`, `#/tonight`, `#/settings`), **pas de react-router**. Les fonctions pures vivent dans `src/lib/` et sont testées unitairement dans `tests/`.
 
 ## Conventions du projet
 
-- **Tout en français** : UI, noms de variables/fonctions, commentaires. Champs du modèle en **snake_case** (`duree_preparation`, `derniere_fois`, `cree_le`).
+- **Code en anglais, UI et commentaires en français** : noms de fichiers, fonctions, variables, types, composants, props, clés de schéma (localStorage, D1, enveloppes JSON, routes API/hash) en **anglais** ; textes affichés à l'utilisateur et commentaires en français. Le nom de l'app (`glouton`, préfixe des clés localStorage, en-tête `x-glouton-code`, base D1) reste tel quel. Champs du modèle stocké en **snake_case anglais** (`prep_time`, `last_made_at`, `created_at`) ; identifiants JS en camelCase. Les anciennes valeurs françaises des données (champs v1/v2, enum `plat`/`facile`, clés `glouton.recettes.v2`) sont relues et migrées à la volée (`migrateLegacyFields` dans `storage.ts`, alias `LEGACY_CATEGORY`/`LEGACY_DIFFICULTY` dans `types.ts`, repli de clés dans `migrateLegacyKeys`).
 - **Imports avec extension** : `import … from "./types.ts"` / `"./App.tsx"` (`allowImportingTsExtensions: true`). Toujours `import type` pour les types (`verbatimModuleSyntax`).
-- **TypeScript strict** : `noUnusedLocals`, `noUnusedParameters`, `strict`. Aucun `enum` (préférer les unions de littéraux + tableau de référence, ex. `Categorie` + `CATEGORIES`).
-- **Recherche insensible à la casse ET aux accents** : toujours passer par `normaliser()` (`src/lib/recherche.ts`) — « boeuf » trouve « bœuf », « creme » trouve « crème ».
-- **Quantités** : `quantite: null` signifie « à volonté » (sel, poivre). Mise à l'échelle via `miseEchelle()` avec `arrondiLisible()` (≥100 → entier, ≥10 → 0,5, <10 → 0,1). Affichage via `formaterQuantite()` (virgule française).
-- **Durées en minutes** (entiers), affichage via `formaterDuree()` (« 1 h 30 »). Dates stockées en **chaînes ISO** (`cree_le`, `modifie_le`, `derniere_fois`).
+- **TypeScript strict** : `noUnusedLocals`, `noUnusedParameters`, `strict`. Aucun `enum` (préférer les unions de littéraux + tableau de référence, ex. `Category` + `CATEGORIES`).
+- **Recherche insensible à la casse ET aux accents** : toujours passer par `normalize()` (`src/lib/search.ts`) — « boeuf » trouve « bœuf », « creme » trouve « crème ».
+- **Quantités** : `quantity: null` signifie « à volonté » (sel, poivre). Mise à l'échelle via `scaleQuantity()` avec `roundReadable()` (≥100 → entier, ≥10 → 0,5, <10 → 0,1). Affichage via `formatQuantity()` (virgule française).
+- **Durées en minutes** (entiers), affichage via `formatDuration()` (« 1 h 30 »). Dates stockées en **chaînes ISO** (`created_at`, `updated_at`, `last_made_at`).
 - **Design « carnet de cuisine »** : fond crème `#fffdf8` / `#f7f1e7`, texte brun `#2b2118`, accent rouille `#a86a2a`. Serif (Georgia) sur les titres, sans-serif sur le corps. Pas de gradients, pas d'ombres lourdes, bordures fines, coins arrondis ~10 px. Toutes les couleurs passent par les **variables CSS de `:root`** dans `styles.css` — pas de couleurs en dur dans les composants. Difficulté : vert (facile) / ambre (moyen) / rouge (difficile).
 - **Mobile-first** : tout part de 360 px, media queries qui montent. Cibles tactiles ≥ 44 px (`--cible`). Vérifier à 360 px ET 1440 px. Contraste AA sur le texte courant.
 - **Impression** : `@media print` dans `styles.css` — fiche seule, sans navigation ni boutons, lisible en noir sur blanc.
 - **Accessibilité** : boutons iconiques avec `aria-label`, champs de formulaire avec `<label htmlFor>`, navigation au clavier fonctionnelle.
-- **Sauvegarde** : export/import JSON complet du carnet (composant `Reglages`, fonctions `exporterJSON`/`importerJSON` de `storage.ts`). C'est la seule sauvegarde — les données ne vivent que dans le localStorage de ce navigateur.
+- **Sauvegarde** : export/import JSON complet du carnet (composant `Settings`, fonctions `exportJSON`/`importJSON` de `storage.ts`). C'est la seule sauvegarde — les données ne vivent que dans le localStorage de ce navigateur.
 - **Wake Lock** (mode cuisine) : `navigator.wakeLock` avec **repli silencieux** si l'API est absente ou refusée ; toujours libérer le lock à la sortie du mode.
 - **Vérification avant de livrer** : `tsc --noEmit` passe, `vitest run` passe, `vite build` passe. Zéro erreur, zéro warning.

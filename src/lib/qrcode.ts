@@ -89,23 +89,23 @@ function dataCodewords(v: number, ecc: Ecc): number {
   return RS_BLOCKS[ecc][String(v)].reduce((s, [, data]) => s + data, 0);
 }
 
-function choisirVersion(octets: number, ecc: Ecc): number | null {
+function pickVersion(bytes: number, ecc: Ecc): number | null {
   for (let v = 1; v <= 40; v++) {
     const countBits = v <= 9 ? 8 : 16; // byte mode : 8 bits (v1-9), 16 bits (v10-40)
-    if (4 + countBits + 8 * octets <= dataCodewords(v, ecc) * 8) return v;
+    if (4 + countBits + 8 * bytes <= dataCodewords(v, ecc) * 8) return v;
   }
   return null;
 }
 
-function construireFlux(texte: string, v: number, ecc: Ecc): number[] {
-  const octets = new TextEncoder().encode(texte);
+function buildBitStream(text: string, v: number, ecc: Ecc): number[] {
+  const encoded = new TextEncoder().encode(text);
   const buf = new BitBuffer();
   buf.put(0b0100, 4); // mode byte
-  buf.put(octets.length, v <= 9 ? 8 : 16);
-  for (const b of octets) buf.put(b, 8);
+  buf.put(encoded.length, v <= 9 ? 8 : 16);
+  for (const b of encoded) buf.put(b, 8);
   // terminateur (max 4 zéros), puis padding jusqu'à la capacité
-  const capacite = dataCodewords(v, ecc) * 8;
-  buf.put(0, Math.min(4, capacite - buf.bits.length));
+  const capacity = dataCodewords(v, ecc) * 8;
+  buf.put(0, Math.min(4, capacity - buf.bits.length));
   while (buf.bits.length % 8 !== 0) buf.put(0, 1);
   const bytes = buf.toBytes();
   const pads = [0xec, 0x11];
@@ -115,7 +115,7 @@ function construireFlux(texte: string, v: number, ecc: Ecc): number[] {
 }
 
 /** Entrelace data + ECC bloc par bloc. */
-function entrelacer(data: number[], v: number, ecc: Ecc): number[] {
+function interleave(data: number[], v: number, ecc: Ecc): number[] {
   const blocks = RS_BLOCKS[ecc][String(v)];
   const dataBlocks: number[][] = [];
   const eccBlocks: number[][] = [];
@@ -156,7 +156,7 @@ function versionInfo(v: number): number {
 }
 
 // ---- Matrice ----
-function masque0(x: number, y: number): boolean {
+function mask0(x: number, y: number): boolean {
   return (x + y) % 2 === 0;
 }
 
@@ -164,9 +164,9 @@ function masque0(x: number, y: number): boolean {
  * Matrice QR (true = module noir) du texte, ou null s'il dépasse la capacité
  * (version 40 : ≈ 2330 octets en ECC M, ≈ 2950 en ECC L).
  */
-export function qrMatrice(texte: string, ecc: Ecc = "M"): boolean[][] | null {
-  const octets = new TextEncoder().encode(texte).length;
-  const v = choisirVersion(octets, ecc);
+export function qrMatrix(text: string, ecc: Ecc = "M"): boolean[][] | null {
+  const bytes = new TextEncoder().encode(text).length;
+  const v = pickVersion(bytes, ecc);
   if (v === null) return null;
   const n = 17 + 4 * v;
 
@@ -238,9 +238,9 @@ export function qrMatrice(texte: string, ecc: Ecc = "M"): boolean[][] | null {
   }
 
   // Données en zigzag + masque 0
-  const flux = entrelacer(construireFlux(texte, v, ecc), v, ecc);
+  const stream = interleave(buildBitStream(text, v, ecc), v, ecc);
   const bits: number[] = [];
-  for (const b of flux) for (let i = 7; i >= 0; i--) bits.push((b >> i) & 1);
+  for (const b of stream) for (let i = 7; i >= 0; i--) bits.push((b >> i) & 1);
   let bitIndex = 0;
   for (let right = n - 1; right >= 1; right -= 2) {
     if (right === 6) right = 5;
@@ -251,7 +251,7 @@ export function qrMatrice(texte: string, ecc: Ecc = "M"): boolean[][] | null {
         const y = upward ? n - 1 - vert : vert;
         if (!reserved[y][x]) {
           let bit = bitIndex < bits.length ? bits[bitIndex++] : 0;
-          if (masque0(x, y)) bit ^= 1;
+          if (mask0(x, y)) bit ^= 1;
           modules[y][x] = bit === 1;
         }
       }
@@ -290,11 +290,11 @@ export function qrMatrice(texte: string, ecc: Ecc = "M"): boolean[][] | null {
  * Essaie d'abord ECC M (robuste), puis ECC L (capacité) si `ecc` vaut "auto".
  * Retourne null si le texte dépasse la capacité même en L.
  */
-export function qrCheminSvg(
-  texte: string,
+export function qrSvgPath(
+  text: string,
   ecc: Ecc | "auto" = "auto",
-): { taille: number; d: string } | null {
-  const m = ecc === "auto" ? (qrMatrice(texte, "M") ?? qrMatrice(texte, "L")) : qrMatrice(texte, ecc);
+): { size: number; d: string } | null {
+  const m = ecc === "auto" ? (qrMatrix(text, "M") ?? qrMatrix(text, "L")) : qrMatrix(text, ecc);
   if (!m) return null;
   const n = m.length;
   const q = 4; // quiet zone
@@ -304,5 +304,5 @@ export function qrCheminSvg(
       if (m[y][x]) d += `M${x + q} ${y + q}h1v1h-1z`;
     }
   }
-  return { taille: n + 2 * q, d };
+  return { size: n + 2 * q, d };
 }

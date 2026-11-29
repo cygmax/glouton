@@ -431,19 +431,19 @@ label {
   color: var(--encre-douce);
 }
 
-.badge.facile {
+.badge.easy {
   background: var(--vert-fond);
   color: var(--vert);
   border-color: var(--bordure-vert);
 }
 
-.badge.moyen {
+.badge.medium {
   background: var(--ambre-fond);
   color: var(--ambre);
   border-color: var(--bordure-ambre);
 }
 
-.badge.difficile {
+.badge.hard {
   background: var(--rouge-fond);
   color: var(--rouge);
   border-color: var(--bordure-danger);
@@ -1274,15 +1274,15 @@ label {
   border-radius: var(--r-plein);
 }
 
-.barre-remplissage.facile {
+.barre-remplissage.easy {
   background: var(--vert);
 }
 
-.barre-remplissage.moyen {
+.barre-remplissage.medium {
   background: var(--ambre);
 }
 
-.barre-remplissage.difficile {
+.barre-remplissage.hard {
   background: var(--rouge);
 }
 

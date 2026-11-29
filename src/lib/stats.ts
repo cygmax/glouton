@@ -1,49 +1,49 @@
-import type { Categorie, Difficulte, Essai, Recette } from "../types.ts";
-import { CATEGORIES, DIFFICULTES } from "../types.ts";
-import { dureeTotale } from "./format.ts";
-import { essaisParMois } from "./journal.ts";
+import type { Category, Difficulty, JournalEntry, Recipe } from "../types.ts";
+import { CATEGORIES, DIFFICULTIES } from "../types.ts";
+import { totalDuration } from "./format.ts";
+import { entriesPerMonth } from "./journal.ts";
 
 export type Stats = {
   total: number;
-  essaisTotal: number;
-  favoris: number;
-  dureeTotaleMinutes: number;
-  parCategorie: { value: Categorie; label: string; compte: number }[];
-  parDifficulte: { difficulte: Difficulte; compte: number }[];
-  plusCuisinees: Recette[];
-  jamaisFaites: Recette[];
-  parMois: { mois: string; label: string; compte: number }[];
+  totalCooked: number;
+  favorites: number;
+  totalMinutes: number;
+  byCategory: { value: Category; label: string; count: number }[];
+  byDifficulty: { difficulty: Difficulty; count: number }[];
+  mostCooked: Recipe[];
+  neverCooked: Recipe[];
+  byMonth: { month: string; label: string; count: number }[];
 };
 
 /** Toutes les statistiques du carnet, calculées depuis les recettes + le journal. */
-export function calculerStats(recettes: Recette[], journal: Essai[]): Stats {
-  const parCategorie = CATEGORIES.map((c) => ({
+export function computeStats(recipes: Recipe[], journal: JournalEntry[]): Stats {
+  const byCategory = CATEGORIES.map((c) => ({
     value: c.value,
     label: c.label,
-    compte: recettes.filter((r) => r.categorie === c.value).length,
-  })).sort((a, b) => b.compte - a.compte || a.label.localeCompare(b.label, "fr"));
+    count: recipes.filter((r) => r.category === c.value).length,
+  })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "fr"));
 
-  const parDifficulte = DIFFICULTES.map((d) => ({
-    difficulte: d,
-    compte: recettes.filter((r) => r.difficulte === d).length,
+  const byDifficulty = DIFFICULTIES.map((d) => ({
+    difficulty: d,
+    count: recipes.filter((r) => r.difficulty === d).length,
   }));
 
-  const plusCuisinees = [...recettes]
-    .filter((r) => r.essais > 0)
-    .sort((a, b) => b.essais - a.essais || a.titre.localeCompare(b.titre, "fr"))
+  const mostCooked = [...recipes]
+    .filter((r) => r.times_made > 0)
+    .sort((a, b) => b.times_made - a.times_made || a.title.localeCompare(b.title, "fr"))
     .slice(0, 5);
 
-  const jamaisFaites = recettes.filter((r) => r.essais === 0);
+  const neverCooked = recipes.filter((r) => r.times_made === 0);
 
   return {
-    total: recettes.length,
-    essaisTotal: recettes.reduce((s, r) => s + r.essais, 0),
-    favoris: recettes.filter((r) => r.favori).length,
-    dureeTotaleMinutes: recettes.reduce((s, r) => s + dureeTotale(r), 0),
-    parCategorie,
-    parDifficulte,
-    plusCuisinees,
-    jamaisFaites,
-    parMois: essaisParMois(journal),
+    total: recipes.length,
+    totalCooked: recipes.reduce((s, r) => s + r.times_made, 0),
+    favorites: recipes.filter((r) => r.favorite).length,
+    totalMinutes: recipes.reduce((s, r) => s + totalDuration(r), 0),
+    byCategory,
+    byDifficulty,
+    mostCooked,
+    neverCooked,
+    byMonth: entriesPerMonth(journal),
   };
 }

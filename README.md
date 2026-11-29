@@ -91,8 +91,8 @@ racine du domaine et l'app afficherait une page blanche sur
 
 En plus de Pages, le workflow `.github/workflows/deploy-cloudflare.yml` déploie
 le **Worker** `cloudflare/worker.ts` : il sert le build `dist/` en statique et
-expose une API `/api/recettes` adossée à une base **D1** (binding `DB`, table
-`sauvegarde`, schéma dans `cloudflare/migrations/`). Le worker répond sur
+expose une API `/api/recipes` adossée à une base **D1** (binding `DB`, tables
+`backup`/`accounts`, schéma dans `cloudflare/migrations/0001_schema.sql`). Le worker répond sur
 **`https://glouton.cygma.store`** (custom domain déclaré dans `wrangler.toml`).
 
 Mise en place :
@@ -103,7 +103,7 @@ Mise en place :
 1. `npx wrangler d1 create glouton` → copier le `database_id` dans `cloudflare/wrangler.toml`,
    puis `npx wrangler d1 migrations apply glouton --remote --config cloudflare/wrangler.toml`
    (le `--config` est requis hors du dossier `cloudflare/` ; le CI l'utilise aussi, idempotent).
-2. (optionnel) `npx wrangler secret put ACCES_CODE` pour verrouiller l'API par en-tête `x-glouton-code`.
+2. (optionnel) `npx wrangler secret put ACCESS_CODE` pour verrouiller l'API par en-tête `x-glouton-code`.
 3. Secrets GitHub `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (Settings → Secrets and
    variables → Actions). Le token doit avoir **Workers Scripts: Edit** et **Workers D1: Edit**
    (le modèle « Edit Cloudflare Workers » convient ; Account ID : visible
@@ -111,13 +111,13 @@ Mise en place :
 4. Chaque push sur `main` déploie : `tsc` → `vitest` → `build:pwa` → préflight (secrets +
    id D1 présents, messages d'erreur explicites) → migrations D1 → `wrangler deploy`.
 
-Vérification : `curl https://glouton.cygma.store/api/sante` → `{"ok":true,…}`.
+Vérification : `curl https://glouton.cygma.store/api/health` → `{"ok":true,…}`.
 
 **Les données vont dans D1 automatiquement** : quand l'app est servie par le Worker
-(elle le reconnaît à son `/api/sante`), la synchro s'active toute seule sur
+(elle le reconnaît à son `/api/health`), la synchro s'active toute seule sur
 `https://glouton.cygma.store` — chaque modification est écrite en D1 via
-`PUT /api/recettes`, et le carnet distant est récupéré à l'ouverture. Sur GitHub
-Pages ou en `file://`, l'app reste 100 % locale. Si `ACCES_CODE` est posé, le code
+`PUT /api/recipes`, et le carnet distant est récupéré à l'ouverture. Sur GitHub
+Pages ou en `file://`, l'app reste 100 % locale. Si `ACCESS_CODE` est posé, le code
 se règle une fois dans **Réglages → Synchronisation Cloudflare** (persisté en local).
 
 Variante apex (`https://cygma.store` directement) : dans `wrangler.toml`, remplace le
@@ -128,7 +128,7 @@ tout CNAME existant sur l'apex). Une fois le domaine perso confirmé, tu peux po
 Si le workflow échoue, lis les lignes `✘ [ERROR]` dans l'onglet **Actions** : « secrets
 manquants » ou « id D1 placeholder » = refaire les étapes 1–3 ; « Authentication failed »
 = token invalide ou sans la permission D1 ; « zone not found » = étape 0 pas faite ;
-« 401/403 » côté app = mauvais `ACCES_CODE`.
+« 401/403 » côté app = mauvais `ACCESS_CODE`.
 
 Dev local du worker : `npm run dev:cloud` (ou `deno run -A npm:wrangler@4 dev --config cloudflare/wrangler.toml`).
 Côté app, la synchro se règle dans **Réglages → Synchronisation Cloudflare** (URL
@@ -144,20 +144,20 @@ assembler.py             fabrique glouton.html
 vite.config.ts           config normale (dev, build, tests)
 vite.config.file.ts      config du fichier unique (script iife)
 src/
-  types.ts               les types du domaine (Recette, Ingredient, Catégorie…)
+  types.ts               les types du domaine (Recipe, Ingredient, Category…)
   storage.ts             dépôt localStorage + export/import JSON
   data/demo.ts           les 3 recettes chargées au premier lancement
   lib/
-    recherche.ts         normalisation accents/casse, correspondance
+    search.ts           normalisation accents/casse, correspondance
     portions.ts          mise à l'échelle + arrondi lisible
-    courses.ts           agrégation de la liste de courses
+    shopping.ts          agrégation de la liste de courses
     format.ts            durées et quantités en français
-    tirages.ts           « qu'est-ce qu'on mange ce soir ? »
+    draws.ts            « qu'est-ce qu'on mange ce soir ? »
   components/
-    Carnet.tsx           liste, recherche, filtres, tris
-    FicheRecette.tsx     la fiche détaillée
-    FormulaireRecette.tsx  ajout / modification
-    ModeCuisine.tsx      plein écran, étape par étape
+    RecipeBook.tsx       liste, recherche, filtres, tris
+    RecipeDetail.tsx     la fiche détaillée
+    RecipeForm.tsx       ajout / modification
+    CookingMode.tsx      plein écran, étape par étape
     ListeCourses.tsx     agrégation et cases à cocher
     QuoiCeSoir.tsx       le tirage du soir
     Reglages.tsx         export / import

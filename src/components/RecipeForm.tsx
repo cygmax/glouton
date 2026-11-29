@@ -1,138 +1,138 @@
 import { useState } from "react";
-import type { Categorie, Difficulte, Etape, Ingredient, Recette } from "../types.ts";
-import { CATEGORIES, DIFFICULTES, UNITES } from "../types.ts";
-import { nouvelId, nouvelIdIngredient } from "../storage.ts";
+import type { Category, Difficulty, Step, Ingredient, Recipe } from "../types.ts";
+import { CATEGORIES, DIFFICULTIES, UNITS, difficultyLabel } from "../types.ts";
+import { newId, newIngredientId } from "../storage.ts";
 
 type Props = {
-  recetteInitiale: Recette | null;
-  onEnregistrer: (recette: Recette) => void;
-  onAnnuler: () => void;
+  initialRecipe: Recipe | null;
+  onSave: (recipe: Recipe) => void;
+  onCancel: () => void;
 };
 
-type BrouillonIngredient = {
-  cle: string;
+type DraftIngredient = {
+  storageKey: string;
   id: string;
-  nom: string;
-  quantite: string; // texte : "" = à volonté
-  unite: string;
+  name: string;
+  quantity: string; // texte : "" = à volonté
+  unit: string;
 };
 
-function versBrouillon(ing: Ingredient): BrouillonIngredient {
+function toDraft(ing: Ingredient): DraftIngredient {
   return {
-    cle: ing.id,
+    storageKey: ing.id,
     id: ing.id,
-    nom: ing.nom,
-    quantite: ing.quantite === null ? "" : String(ing.quantite),
-    unite: ing.unite,
+    name: ing.name,
+    quantity: ing.quantity === null ? "" : String(ing.quantity),
+    unit: ing.unit,
   };
 }
 
-function brouillonVide(): BrouillonIngredient {
-  const id = nouvelIdIngredient();
-  return { cle: id, id, nom: "", quantite: "", unite: "" };
+function emptyDraft(): DraftIngredient {
+  const id = newIngredientId();
+  return { storageKey: id, id, name: "", quantity: "", unit: "" };
 }
 
-type BrouillonEtape = {
-  cle: string;
-  texte: string;
+type DraftStep = {
+  storageKey: string;
+  text: string;
   /** titre du groupe ("" = pas de groupe) */
-  groupe: string;
+  group: string;
   /** minutes, en texte ("" = pas de minuteur) */
-  minuteur: string;
+  timer: string;
 };
 
-export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }: Props) {
-  const initiale = recetteInitiale;
+export function RecipeForm({ initialRecipe, onSave, onCancel }: Props) {
+  const initiale = initialRecipe;
 
-  const [titre, setTitre] = useState(initiale?.titre ?? "");
-  const [categorie, setCategorie] = useState<Categorie>(initiale?.categorie ?? "plat");
-  const [difficulte, setDifficulte] = useState<Difficulte>(initiale?.difficulte ?? "facile");
-  const [preparation, setPreparation] = useState(String(initiale?.duree_preparation ?? 0));
-  const [cuisson, setCuisson] = useState(String(initiale?.duree_cuisson ?? 0));
-  const [repos, setRepos] = useState(String(initiale?.temps_repos ?? 0));
-  const [portions, setPortions] = useState(String(initiale?.portions ?? 4));
+  const [title, setTitle] = useState(initiale?.title ?? "");
+  const [category, setCategory] = useState<Category>(initiale?.category ?? "main");
+  const [difficulty, setDifficulty] = useState<Difficulty>(initiale?.difficulty ?? "easy");
+  const [prep, setPrep] = useState(String(initiale?.prep_time ?? 0));
+  const [cook, setCook] = useState(String(initiale?.cook_time ?? 0));
+  const [rest, setRest] = useState(String(initiale?.rest_time ?? 0));
+  const [servings, setServings] = useState(String(initiale?.servings ?? 4));
   const [note, setNote] = useState(String(initiale?.note ?? 0));
-  const [essais, setEssais] = useState(String(initiale?.essais ?? 0));
+  const [times_made, setTimesMade] = useState(String(initiale?.times_made ?? 0));
   const [source, setSource] = useState(initiale?.source ?? "");
   const [tips, setTips] = useState(initiale?.tips ?? "");
-  const [favori, setFavori] = useState(initiale?.favori ?? false);
+  const [favorite, setFavorite] = useState(initiale?.favorite ?? false);
 
-  const [ingredients, setIngredients] = useState<BrouillonIngredient[]>(
+  const [ingredients, setIngredients] = useState<DraftIngredient[]>(
     initiale && initiale.ingredients.length > 0
-      ? initiale.ingredients.map(versBrouillon)
-      : [brouillonVide()],
+      ? initiale.ingredients.map(toDraft)
+      : [emptyDraft()],
   );
-  const [etapes, setEtapes] = useState<BrouillonEtape[]>(
-    initiale && initiale.etapes.length > 0
-      ? initiale.etapes.map((e) => ({
-          cle: e.id || nouvelId(),
-          texte: e.texte,
-          groupe: e.groupe ?? "",
-          minuteur: e.minuteur != null ? String(e.minuteur) : "",
+  const [steps, setSteps] = useState<DraftStep[]>(
+    initiale && initiale.steps.length > 0
+      ? initiale.steps.map((e) => ({
+          storageKey: e.id || newId(),
+          text: e.text,
+          group: e.group ?? "",
+          timer: e.timer != null ? String(e.timer) : "",
         }))
-      : [{ cle: nouvelId(), texte: "", groupe: "", minuteur: "" }],
+      : [{ storageKey: newId(), text: "", group: "", timer: "" }],
   );
 
-  const [erreur, setErreur] = useState("");
+  const [error, setError] = useState("");
 
-  function majIngredient(cle: string, champ: keyof BrouillonIngredient, valeur: string) {
-    setIngredients((liste) =>
-      liste.map((i) => (i.cle === cle ? { ...i, [champ]: valeur } : i)),
+  function updateIngredient(storageKey: string, field: keyof DraftIngredient, value: string) {
+    setIngredients((list) =>
+      list.map((i) => (i.storageKey === storageKey ? { ...i, [field]: value } : i)),
     );
   }
 
-  function ajouterIngredient() {
-    setIngredients((liste) => [...liste, brouillonVide()]);
+  function addIngredient() {
+    setIngredients((list) => [...list, emptyDraft()]);
   }
 
-  function retirerIngredient(cle: string) {
-    setIngredients((liste) => (liste.length <= 1 ? liste : liste.filter((i) => i.cle !== cle)));
+  function removeIngredient(storageKey: string) {
+    setIngredients((list) => (list.length <= 1 ? list : list.filter((i) => i.storageKey !== storageKey)));
   }
 
-  function majEtape(cle: string, valeur: string) {
-    setEtapes((liste) => liste.map((e) => (e.cle === cle ? { ...e, texte: valeur } : e)));
+  function updateStep(storageKey: string, value: string) {
+    setSteps((list) => list.map((e) => (e.storageKey === storageKey ? { ...e, text: value } : e)));
   }
 
-  function majGroupeEtape(cle: string, valeur: string) {
-    setEtapes((liste) => liste.map((e) => (e.cle === cle ? { ...e, groupe: valeur } : e)));
+  function updateStepGroup(storageKey: string, value: string) {
+    setSteps((list) => list.map((e) => (e.storageKey === storageKey ? { ...e, group: value } : e)));
   }
 
-  function majDureeEtape(cle: string, valeur: string) {
-    setEtapes((liste) => liste.map((e) => (e.cle === cle ? { ...e, minuteur: valeur } : e)));
+  function updateStepTimer(storageKey: string, value: string) {
+    setSteps((list) => list.map((e) => (e.storageKey === storageKey ? { ...e, timer: value } : e)));
   }
 
-  function ajouterEtape() {
-    setEtapes((liste) => [
-      ...liste,
+  function addStep() {
+    setSteps((list) => [
+      ...list,
       // Une nouvelle étape hérite du groupe de la précédente : pratique pour
       // remplir un groupe d'un bloc (la pâte, la farce, la mise en forme…).
       {
-        cle: nouvelId(),
-        texte: "",
-        groupe: liste.length > 0 ? liste[liste.length - 1].groupe : "",
-        minuteur: "",
+        storageKey: newId(),
+        text: "",
+        group: list.length > 0 ? list[list.length - 1].group : "",
+        timer: "",
       },
     ]);
   }
 
-  function retirerEtape(cle: string) {
-    setEtapes((liste) => (liste.length <= 1 ? liste : liste.filter((e) => e.cle !== cle)));
+  function removeStep(storageKey: string) {
+    setSteps((list) => (list.length <= 1 ? list : list.filter((e) => e.storageKey !== storageKey)));
   }
 
-  function deplacerEtape(index: number, delta: number) {
-    setEtapes((liste) => {
+  function moveStep(index: number, delta: number) {
+    setSteps((list) => {
       const cible = index + delta;
-      if (cible < 0 || cible >= liste.length) return liste;
-      const copie = [...liste];
-      const tmp = copie[index];
-      copie[index] = copie[cible];
-      copie[cible] = tmp;
-      return copie;
+      if (cible < 0 || cible >= list.length) return list;
+      const copy = [...list];
+      const tmp = copy[index];
+      copy[index] = copy[cible];
+      copy[cible] = tmp;
+      return copy;
     });
   }
 
-  function nombre(texte: string, defaut = 0): number {
-    const v = Number(String(texte).replace(",", "."));
+  function count(text: string, defaut = 0): number {
+    const v = Number(String(text).replace(",", "."));
     return Number.isFinite(v) && v >= 0 ? v : defaut;
   }
 
@@ -142,70 +142,70 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
    * soumission native d'un formulaire, qui est entravée dans certains
    * contextes (iframe sandboxée, `form-action 'none'`).
    */
-  function soumettre() {
-    if (titre.trim() === "") {
-      setErreur("Un titre est nécessaire.");
+  function submit() {
+    if (title.trim() === "") {
+      setError("Un titre est nécessaire.");
       return;
     }
-    const ingredientsRetenus: Ingredient[] = ingredients
-      .filter((i) => i.nom.trim() !== "")
+    const keptIngredients: Ingredient[] = ingredients
+      .filter((i) => i.name.trim() !== "")
       .map((i) => {
-        const q = i.quantite.trim();
+        const q = i.quantity.trim();
         return {
           id: i.id,
-          nom: i.nom.trim(),
-          quantite: q === "" ? null : nombre(q, 0),
-          unite: i.unite,
+          name: i.name.trim(),
+          quantity: q === "" ? null : count(q, 0),
+          unit: i.unit,
         };
       });
-    if (ingredientsRetenus.length === 0) {
-      setErreur("Il faut au moins un ingrédient.");
+    if (keptIngredients.length === 0) {
+      setError("Il faut au moins un ingrédient.");
       return;
     }
-    const etapesRetenues: Etape[] = etapes
-      .filter((e) => e.texte.trim() !== "")
+    const keptSteps: Step[] = steps
+      .filter((e) => e.text.trim() !== "")
       .map((e) => {
-        const groupe = e.groupe.trim();
-        const m = nombre(e.minuteur);
+        const group = e.group.trim();
+        const m = count(e.timer);
         return {
-          id: e.cle,
-          texte: e.texte.trim(),
-          groupe: groupe === "" ? null : groupe,
-          minuteur: m > 0 ? Math.min(999, Math.floor(m)) : null,
+          id: e.storageKey,
+          text: e.text.trim(),
+          group: group === "" ? null : group,
+          timer: m > 0 ? Math.min(999, Math.floor(m)) : null,
         };
       });
-    if (etapesRetenues.length === 0) {
-      setErreur("Il faut au moins une étape.");
+    if (keptSteps.length === 0) {
+      setError("Il faut au moins une étape.");
       return;
     }
 
-    setErreur("");
-    const maintenant = new Date().toISOString();
-    const recette: Recette = {
-      id: initiale?.id ?? nouvelId(),
-      titre: titre.trim(),
-      ingredients: ingredientsRetenus,
-      etapes: etapesRetenues,
-      difficulte,
-      categorie,
-      duree_preparation: nombre(preparation),
-      duree_cuisson: nombre(cuisson),
-      temps_repos: nombre(repos),
-      portions: Math.max(1, nombre(portions, 1)),
+    setError("");
+    const now = new Date().toISOString();
+    const recipe: Recipe = {
+      id: initiale?.id ?? newId(),
+      title: title.trim(),
+      ingredients: keptIngredients,
+      steps: keptSteps,
+      difficulty,
+      category,
+      prep_time: count(prep),
+      cook_time: count(cook),
+      rest_time: count(rest),
+      servings: Math.max(1, count(servings, 1)),
       tips: tips.trim(),
-      note: Math.min(5, nombre(note)),
-      favori,
+      note: Math.min(5, count(note)),
+      favorite,
       source: source.trim(),
-      essais: nombre(essais),
-      derniere_fois: initiale?.derniere_fois ?? null,
-      cree_le: initiale?.cree_le ?? maintenant,
-      modifie_le: maintenant,
+      times_made: count(times_made),
+      last_made_at: initiale?.last_made_at ?? null,
+      created_at: initiale?.created_at ?? now,
+      updated_at: now,
     };
 
     try {
-      onEnregistrer(recette);
+      onSave(recipe);
     } catch (e) {
-      setErreur(
+      setError(
         "Enregistrement impossible : " + (e instanceof Error ? e.message : String(e)),
       );
     }
@@ -216,14 +216,14 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
       className="formulaire"
       onSubmit={(e) => {
         e.preventDefault();
-        soumettre();
+        submit();
       }}
     >
       <h1>{initiale ? "Modifier la recette" : "Nouvelle recette"}</h1>
 
-      {erreur !== "" && (
+      {error !== "" && (
         <p className="erreur" role="alert">
-          {erreur}
+          {error}
         </p>
       )}
 
@@ -232,9 +232,9 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
         <input
           id="f-titre"
           type="text"
-          value={titre}
+          value={title}
           placeholder="ex : Tarte au citron meringuée"
-          onChange={(e) => setTitre(e.target.value)}
+          onChange={(e) => setTitle(e.target.value)}
         />
       </div>
 
@@ -243,8 +243,8 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
           <label htmlFor="f-categorie">Catégorie</label>
           <select
             id="f-categorie"
-            value={categorie}
-            onChange={(e) => setCategorie(e.target.value as Categorie)}
+            value={category}
+            onChange={(e) => setCategory(e.target.value as Category)}
           >
             {CATEGORIES.map((c) => (
               <option key={c.value} value={c.value}>
@@ -257,12 +257,12 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
           <label htmlFor="f-difficulte">Difficulté *</label>
           <select
             id="f-difficulte"
-            value={difficulte}
-            onChange={(e) => setDifficulte(e.target.value as Difficulte)}
+            value={difficulty}
+            onChange={(e) => setDifficulty(e.target.value as Difficulty)}
           >
-            {DIFFICULTES.map((d) => (
+            {DIFFICULTIES.map((d) => (
               <option key={d} value={d}>
-                {d}
+                {difficultyLabel(d)}
               </option>
             ))}
           </select>
@@ -276,8 +276,8 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
             id="f-prepa"
             type="number"
             min={0}
-            value={preparation}
-            onChange={(e) => setPreparation(e.target.value)}
+            value={prep}
+            onChange={(e) => setPrep(e.target.value)}
           />
         </div>
         <div className="champ">
@@ -286,8 +286,8 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
             id="f-cuisson"
             type="number"
             min={0}
-            value={cuisson}
-            onChange={(e) => setCuisson(e.target.value)}
+            value={cook}
+            onChange={(e) => setCook(e.target.value)}
           />
         </div>
         <div className="champ">
@@ -296,8 +296,8 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
             id="f-repos"
             type="number"
             min={0}
-            value={repos}
-            onChange={(e) => setRepos(e.target.value)}
+            value={rest}
+            onChange={(e) => setRest(e.target.value)}
           />
         </div>
       </div>
@@ -310,8 +310,8 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
             type="number"
             min={1}
             max={100}
-            value={portions}
-            onChange={(e) => setPortions(e.target.value)}
+            value={servings}
+            onChange={(e) => setServings(e.target.value)}
           />
         </div>
         <div className="champ">
@@ -332,8 +332,8 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
             id="f-essais"
             type="number"
             min={0}
-            value={essais}
-            onChange={(e) => setEssais(e.target.value)}
+            value={times_made}
+            onChange={(e) => setTimesMade(e.target.value)}
           />
         </div>
       </div>
@@ -341,32 +341,32 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
       <div className="champ">
         <label>Ingrédients * — laisse la quantité vide pour « à volonté »</label>
         {ingredients.map((ing) => (
-          <div className="ing-ligne" key={ing.cle}>
+          <div className="ing-ligne" key={ing.storageKey}>
             <input
               className="ing-nom"
               type="text"
-              value={ing.nom}
+              value={ing.name}
               placeholder="farine T55"
               aria-label="Nom de l'ingrédient"
-              onChange={(e) => majIngredient(ing.cle, "nom", e.target.value)}
+              onChange={(e) => updateIngredient(ing.storageKey, "name", e.target.value)}
             />
             <input
               className="ing-qte"
               type="number"
               min={0}
               step="any"
-              value={ing.quantite}
+              value={ing.quantity}
               placeholder="200"
               aria-label="Quantité"
-              onChange={(e) => majIngredient(ing.cle, "quantite", e.target.value)}
+              onChange={(e) => updateIngredient(ing.storageKey, "quantity", e.target.value)}
             />
             <select
               className="ing-unite"
-              value={ing.unite}
+              value={ing.unit}
               aria-label="Unité"
-              onChange={(e) => majIngredient(ing.cle, "unite", e.target.value)}
+              onChange={(e) => updateIngredient(ing.storageKey, "unit", e.target.value)}
             >
-              {UNITES.map((u) => (
+              {UNITS.map((u) => (
                 <option key={u} value={u}>
                   {u === "" ? "pièce" : u}
                 </option>
@@ -378,42 +378,42 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
               aria-label="Supprimer cet ingrédient"
               title="Supprimer"
               disabled={ingredients.length <= 1}
-              onClick={() => retirerIngredient(ing.cle)}
+              onClick={() => removeIngredient(ing.storageKey)}
             >
               ✕
             </button>
           </div>
         ))}
-        <button type="button" className="bouton" onClick={ajouterIngredient}>
+        <button type="button" className="bouton" onClick={addIngredient}>
           + Ajouter un ingrédient
         </button>
       </div>
 
       <div className="champ">
         <label>Étapes * — dans l'ordre (le groupe range les étapes consécutives sous un même titre)</label>
-        {etapes.map((etape, i) => (
-          <div className="etape-ligne" key={etape.cle}>
+        {steps.map((step, i) => (
+          <div className="etape-ligne" key={step.storageKey}>
             <span className="etape-num">{i + 1}.</span>
             <div className="etape-corps">
               <div className="etape-haut">
                 <input
                   className="etape-groupe"
                   type="text"
-                  value={etape.groupe}
+                  value={step.group}
                   placeholder="Groupe (ex : la pâte) — vide = sans groupe"
                   aria-label={`Groupe de l'étape ${i + 1}`}
-                  onChange={(e) => majGroupeEtape(etape.cle, e.target.value)}
+                  onChange={(e) => updateStepGroup(step.storageKey, e.target.value)}
                 />
                 <input
                   className="etape-min"
                   type="number"
                   min={0}
                   max={999}
-                  value={etape.minuteur}
+                  value={step.timer}
                   placeholder="min"
                   title="Minuteur de cette étape (minutes)"
                   aria-label={`Minuteur de l'étape ${i + 1} en minutes`}
-                  onChange={(e) => majDureeEtape(etape.cle, e.target.value)}
+                  onChange={(e) => updateStepTimer(step.storageKey, e.target.value)}
                 />
                 <span className="etape-boutons">
                   <button
@@ -422,7 +422,7 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
                     aria-label={`Monter l'étape ${i + 1}`}
                     title="Monter"
                     disabled={i === 0}
-                    onClick={() => deplacerEtape(i, -1)}
+                    onClick={() => moveStep(i, -1)}
                   >
                     ↑
                   </button>
@@ -431,8 +431,8 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
                     className="bouton-mini"
                     aria-label={`Descendre l'étape ${i + 1}`}
                     title="Descendre"
-                    disabled={i === etapes.length - 1}
-                    onClick={() => deplacerEtape(i, 1)}
+                    disabled={i === steps.length - 1}
+                    onClick={() => moveStep(i, 1)}
                   >
                     ↓
                   </button>
@@ -441,23 +441,23 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
                     className="bouton-mini"
                     aria-label={`Supprimer l'étape ${i + 1}`}
                     title="Supprimer"
-                    disabled={etapes.length <= 1}
-                    onClick={() => retirerEtape(etape.cle)}
+                    disabled={steps.length <= 1}
+                    onClick={() => removeStep(step.storageKey)}
                   >
                     ✕
                   </button>
                 </span>
               </div>
               <textarea
-                value={etape.texte}
+                value={step.text}
                 placeholder="Préchauffer le four à 180 °C."
                 aria-label={`Étape ${i + 1}`}
-                onChange={(e) => majEtape(etape.cle, e.target.value)}
+                onChange={(e) => updateStep(step.storageKey, e.target.value)}
               />
             </div>
           </div>
         ))}
-        <button type="button" className="bouton" onClick={ajouterEtape}>
+        <button type="button" className="bouton" onClick={addStep}>
           + Ajouter une étape
         </button>
       </div>
@@ -484,18 +484,18 @@ export function FormulaireRecette({ recetteInitiale, onEnregistrer, onAnnuler }:
       </div>
 
       <label className="case">
-        <input type="checkbox" checked={favori} onChange={(e) => setFavori(e.target.checked)} />
+        <input type="checkbox" checked={favorite} onChange={(e) => setFavorite(e.target.checked)} />
         Favori (mis en avant en haut du carnet)
       </label>
 
       <div className="form-actions">
-        <button type="button" className="bouton" onClick={onAnnuler}>
+        <button type="button" className="bouton" onClick={onCancel}>
           Annuler
         </button>
         {/* type="button" : c'est `onClick` qui enregistre, pas la soumission native
             du formulaire (voir le commentaire de `soumettre`). La touche Entrée
             reste gérée par `onSubmit`. */}
-        <button type="button" className="bouton principal" onClick={soumettre}>
+        <button type="button" className="bouton principal" onClick={submit}>
           {initiale ? "Enregistrer" : "Ajouter au carnet"}
         </button>
       </div>

@@ -11,23 +11,24 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import type { Recette } from "../types.ts";
-import { labelCategorie } from "../types.ts";
-import { exporterJSON } from "../storage.ts";
-import { dureeTotale, formaterDuree, formaterQuantite } from "../lib/format.ts";
-import { miseEchelle } from "../lib/portions.ts";
-import { dureeEtape } from "../lib/minuteur.ts";
-import { nomFichierRecette, recetteEnTexte } from "../lib/partage.ts";
+import type { Recipe } from "../types.ts";
+import { categoryLabel, difficultyLabel } from "../types.ts";
+import { exportJSON } from "../storage.ts";
+import { totalDuration, formatDuration, formatQuantity } from "../lib/format.ts";
+import { scaleQuantity } from "../lib/portions.ts";
+import { stepDuration } from "../lib/timer.ts";
+import { recipeFileName, recipeToText } from "../lib/share.ts";
 import { QrCode } from "./QrCode.tsx";
 
-const CLE_PORTIONS = "glouton.portions.v1";
+const KEY_SERVINGS = "glouton.servings.v1";
+const LEGACY_KEY_SERVINGS = "glouton.portions.v1";
 
 /** Dernier nombre de portions choisi par recette, persisté (clé = id recette). */
-function lirePortions(): Record<string, number> {
+function readServings(): Record<string, number> {
   try {
-    const brut = localStorage.getItem(CLE_PORTIONS);
-    if (!brut) return {};
-    const data = JSON.parse(brut);
+    const raw = localStorage.getItem(KEY_SERVINGS) ?? localStorage.getItem(LEGACY_KEY_SERVINGS);
+    if (!raw) return {};
+    const data = JSON.parse(raw);
     return data && typeof data === "object" && !Array.isArray(data)
       ? (data as Record<string, number>)
       : {};
@@ -36,19 +37,19 @@ function lirePortions(): Record<string, number> {
   }
 }
 
-function ecrirePortions(m: Record<string, number>): void {
+function writeServings(m: Record<string, number>): void {
   try {
-    localStorage.setItem(CLE_PORTIONS, JSON.stringify(m));
+    localStorage.setItem(KEY_SERVINGS, JSON.stringify(m));
   } catch {
     // quota plein : le réglage de portions ne survivra juste pas au rechargement
   }
 }
 
 type Props = {
-  recette: Recette;
-  onSupprimer: () => void;
-  onFaite: () => void;
-  onDupliquer: () => void;
+  recipe: Recipe;
+  onDelete: () => void;
+  onCooked: () => void;
+  onDuplicate: () => void;
 };
 
 function formaterDate(iso: string | null): string {
@@ -62,46 +63,46 @@ function formaterDate(iso: string | null): string {
   });
 }
 
-export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Props) {
-  const [portions, setPortions] = useState(() => {
-    const memorisee = lirePortions()[recette.id];
-    if (memorisee && memorisee > 0) return Math.min(100, Math.floor(memorisee));
-    return recette.portions || 1;
+export function RecipeDetail({ recipe, onDelete, onCooked, onDuplicate }: Props) {
+  const [servings, setServings] = useState(() => {
+    const remembered = readServings()[recipe.id];
+    if (remembered && remembered > 0) return Math.min(100, Math.floor(remembered));
+    return recipe.servings || 1;
   });
-  const [confirmation, setConfirmation] = useState(false);
-  const [partageOuvert, setPartageOuvert] = useState(false);
-  const [retourPartage, setRetourPartage] = useState("");
+  const [confirmation, setConfirm] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareBack, setShareBack] = useState("");
 
-  const total = dureeTotale(recette);
+  const total = totalDuration(recipe);
 
-  async function copierPressePapier(texte: string, ok: string) {
+  async function copyToClipboard(text: string, ok: string) {
     try {
-      await navigator.clipboard.writeText(texte);
-      setRetourPartage(ok);
+      await navigator.clipboard.writeText(text);
+      setShareBack(ok);
     } catch {
-      setRetourPartage("Copie refusée par le navigateur.");
+      setShareBack("Copie refusée par le navigateur.");
     }
   }
 
-  function telechargerJSON() {
-    const nom = nomFichierRecette(recette);
-    const blob = new Blob([exporterJSON([recette])], { type: "application/json" });
+  function downloadJSON() {
+    const name = recipeFileName(recipe);
+    const blob = new Blob([exportJSON([recipe])], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = nom;
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    setRetourPartage(`Fichier téléchargé : ${nom}`);
+    setShareBack(`Fichier téléchargé : ${name}`);
   }
 
-  function changerPortions(v: number) {
-    setPortions(v);
-    const m = lirePortions();
-    m[recette.id] = v;
-    ecrirePortions(m);
+  function changeServings(v: number) {
+    setServings(v);
+    const m = readServings();
+    m[recipe.id] = v;
+    writeServings(m);
   }
 
 
@@ -113,15 +114,15 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
           <ArrowLeft className="btn-icone" aria-hidden="true" />
           <span className="btn-texte">Le carnet</span>
         </a>
-        <a className="bouton" href={`#/cuisine/${recette.id}`} title="Mode cuisine plein écran">
+        <a className="bouton" href={`#/cooking/${recipe.id}`} title="Mode cuisine plein écran">
           <ChefHat className="btn-icone" aria-hidden="true" />
           <span className="btn-texte">Mode cuisine</span>
         </a>
-        <a className="bouton" href={`#/modifier/${recette.id}`} title="Modifier la recette">
+        <a className="bouton" href={`#/edit/${recipe.id}`} title="Modifier la recette">
           <Pencil className="btn-icone" aria-hidden="true" />
           <span className="btn-texte">Modifier</span>
         </a>
-        <button className="bouton" onClick={onDupliquer} title="Créer une copie éditable">
+        <button className="bouton" onClick={onDuplicate} title="Créer une copie éditable">
           <Copy className="btn-icone" aria-hidden="true" />
           <span className="btn-texte">Dupliquer</span>
         </button>
@@ -133,26 +134,26 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
           className="bouton"
           title="Partager la recette"
           onClick={() => {
-            setPartageOuvert((v) => !v);
-            setRetourPartage("");
+            setShareOpen((v) => !v);
+            setShareBack("");
           }}
         >
           <Share2 className="btn-icone" aria-hidden="true" />
           <span className="btn-texte">Partager</span>
         </button>
-        <button className="bouton" onClick={onFaite} title="Marquer comme faite aujourd'hui">
+        <button className="bouton" onClick={onCooked} title="Marquer comme faite aujourd'hui">
           <Check className="btn-icone" aria-hidden="true" />
           <span className="btn-texte">Faite aujourd'hui</span>
         </button>
         {confirmation ? (
           <>
-            <button className="bouton danger" onClick={onSupprimer} title="Confirmer la suppression">
+            <button className="bouton danger" onClick={onDelete} title="Confirmer la suppression">
               <TriangleAlert className="btn-icone" aria-hidden="true" />
               <span className="btn-texte">Confirmer</span>
             </button>
             <button
               className="bouton discret"
-              onClick={() => setConfirmation(false)}
+              onClick={() => setConfirm(false)}
               title="Annuler"
             >
               <X className="btn-icone" aria-hidden="true" />
@@ -162,7 +163,7 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
         ) : (
           <button
             className="bouton danger"
-            onClick={() => setConfirmation(true)}
+            onClick={() => setConfirm(true)}
             title="Supprimer la recette"
           >
             <Trash2 className="btn-icone" aria-hidden="true" />
@@ -171,16 +172,16 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
         )}
       </div>
 
-      {partageOuvert && (
+      {shareOpen && (
         <div className="partage">
-          <h2>Partager « {recette.titre} »</h2>
+          <h2>Partager « {recipe.title} »</h2>
           <div className="reglages-actions">
             <button
               className="bouton"
               onClick={() =>
-                copierPressePapier(
-                  recetteEnTexte(recette, portions),
-                  `Texte copié (quantités pour ${portions} personne${portions > 1 ? "s" : ""}).`,
+                copyToClipboard(
+                  recipeToText(recipe, servings),
+                  `Texte copié (quantités pour ${servings} personne${servings > 1 ? "s" : ""}).`,
                 )
               }
             >
@@ -189,54 +190,54 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
             <button
               className="bouton"
               onClick={() =>
-                copierPressePapier(exporterJSON([recette]), "JSON copié dans le presse-papier.")
+                copyToClipboard(exportJSON([recipe]), "JSON copié dans le presse-papier.")
               }
             >
               Copier le JSON
             </button>
-            <button className="bouton" onClick={telechargerJSON}>
+            <button className="bouton" onClick={downloadJSON}>
               Télécharger le JSON
             </button>
             <button
               className="bouton"
-              onClick={() => copierPressePapier(location.href, "Lien copié dans le presse-papier.")}
+              onClick={() => copyToClipboard(location.href, "Lien copié dans le presse-papier.")}
             >
               Copier le lien
             </button>
           </div>
           <div className="partage-qr">
-            <QrCode valeur={recetteEnTexte(recette, portions)} taille={200} />
+            <QrCode value={recipeToText(recipe, servings)} size={200} />
             <p className="partage-aide">
               Scanne ce QR code avec un téléphone : il contient <strong>le texte complet de la
-              recette</strong> (ingrédients à l'échelle des {portions} personne
-              {portions > 1 ? "s" : ""}, étapes, astuce) — copiable tel quel.
+              recette</strong> (ingrédients à l'échelle des {servings} personne
+              {servings > 1 ? "s" : ""}, étapes, astuce) — copiable tel quel.
             </p>
           </div>
           <p className="partage-aide">
             Le bouton « Copier le lien » ci-dessus rouvre cette fiche dans ce navigateur. Le
             fichier JSON s'importe dans les Réglages du destinataire.
           </p>
-          {retourPartage !== "" && (
+          {shareBack !== "" && (
             <p className="vide" role="status">
-              {retourPartage}
+              {shareBack}
             </p>
           )}
         </div>
       )}
 
-      <article className="fiche">
+      <article className="recipe">
         <h1>
-          {recette.favori && "★ "}
-          {recette.titre}
+          {recipe.favorite && "★ "}
+          {recipe.title}
         </h1>
         <div className="meta">
-          <span className={`badge ${recette.difficulte}`}>{recette.difficulte}</span>
-          <span>{labelCategorie(recette.categorie)}</span>
-          <span>Préparation {formaterDuree(recette.duree_preparation)}</span>
-          <span>Cuisson {formaterDuree(recette.duree_cuisson)}</span>
-          {recette.temps_repos > 0 && <span>Repos {formaterDuree(recette.temps_repos)}</span>}
-          <span>Total {formaterDuree(total)}</span>
-          {recette.note > 0 && <span>★ {recette.note}/5</span>}
+          <span className={`badge ${recipe.difficulty}`}>{difficultyLabel(recipe.difficulty)}</span>
+          <span>{categoryLabel(recipe.category)}</span>
+          <span>Préparation {formatDuration(recipe.prep_time)}</span>
+          <span>Cuisson {formatDuration(recipe.cook_time)}</span>
+          {recipe.rest_time > 0 && <span>Repos {formatDuration(recipe.rest_time)}</span>}
+          <span>Total {formatDuration(total)}</span>
+          {recipe.note > 0 && <span>★ {recipe.note}/5</span>}
         </div>
 
         <div className="portions">
@@ -246,27 +247,27 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
             type="number"
             min={1}
             max={100}
-            value={portions}
+            value={servings}
             onChange={(e) => {
               const v = Number(e.target.value);
-              changerPortions(Number.isFinite(v) && v > 0 ? Math.min(100, Math.floor(v)) : 1);
+              changeServings(Number.isFinite(v) && v > 0 ? Math.min(100, Math.floor(v)) : 1);
             }}
           />
           <span>
-            personne{portions > 1 ? "s" : ""}
-            {recette.portions > 0 && portions !== recette.portions
-              ? ` (recette écrite pour ${recette.portions})`
+            personne{servings > 1 ? "s" : ""}
+            {recipe.servings > 0 && servings !== recipe.servings
+              ? ` (recette écrite pour ${recipe.servings})`
               : ""}
           </span>
         </div>
 
         <h3>Ingrédients</h3>
         <ul>
-          {recette.ingredients.map((ing) => {
-            const q = miseEchelle(ing.quantite, recette.portions, portions);
+          {recipe.ingredients.map((ing) => {
+            const q = scaleQuantity(ing.quantity, recipe.servings, servings);
             return (
               <li key={ing.id}>
-                {ing.nom} — {formaterQuantite(q, ing.unite)}
+                {ing.name} — {formatQuantity(q, ing.unit)}
               </li>
             );
           })}
@@ -274,40 +275,40 @@ export function FicheRecette({ recette, onSupprimer, onFaite, onDupliquer }: Pro
 
         <h3>Préparation</h3>
         <ol className="etapes-liste">
-          {recette.etapes.map((etape, i) => {
-            const d = dureeEtape(recette, i);
+          {recipe.steps.map((step, i) => {
+            const d = stepDuration(recipe, i);
             // Un groupe commence quand le titre change par rapport à l'étape
             // précédente : les étapes consécutives de même groupe sont rangées
             // sous ce titre (un seul niveau).
-            const debutGroupe =
-              etape.groupe != null &&
-              (i === 0 || recette.etapes[i - 1].groupe !== etape.groupe);
+            const groupStart =
+              step.group != null &&
+              (i === 0 || recipe.steps[i - 1].group !== step.group);
             return (
-              <Fragment key={etape.id || i}>
-                {debutGroupe && (
-                  <li className="etape-groupe-titre">{etape.groupe}</li>
+              <Fragment key={step.id || i}>
+                {groupStart && (
+                  <li className="etape-groupe-titre">{step.group}</li>
                 )}
                 <li className="etape-item">
-                  {etape.texte}
-                  {d !== null && <span className="duree-etape"> · ⏱ {formaterDuree(d)}</span>}
+                  {step.text}
+                  {d !== null && <span className="duree-etape"> · ⏱ {formatDuration(d)}</span>}
                 </li>
               </Fragment>
             );
           })}
         </ol>
 
-        {recette.tips.trim() !== "" && (
+        {recipe.tips.trim() !== "" && (
           <>
             <h3>Astuces</h3>
-            <p className="tip">{recette.tips}</p>
+            <p className="tip">{recipe.tips}</p>
           </>
         )}
 
         <div className="pied-fiche">
           {[
-            recette.source && `Source : ${recette.source}`,
-            recette.essais > 0 && `faite ${recette.essais} fois`,
-            recette.derniere_fois && `dernière fois le ${formaterDate(recette.derniere_fois)}`,
+            recipe.source && `Source : ${recipe.source}`,
+            recipe.times_made > 0 && `faite ${recipe.times_made} fois`,
+            recipe.last_made_at && `dernière fois le ${formaterDate(recipe.last_made_at)}`,
           ]
             .filter(Boolean)
             .join(" · ")}

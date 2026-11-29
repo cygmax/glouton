@@ -1,117 +1,117 @@
 import { useRef, useState } from "react";
-import type { Recette } from "../types.ts";
-import { exporterJSON, importerJSON } from "../storage.ts";
-import type { RapportFusion } from "../lib/fusion.ts";
-import type { ConfigCloud, StatutSynchro } from "../lib/synchro.ts";
+import type { Recipe } from "../types.ts";
+import { exportJSON, importJSON } from "../storage.ts";
+import type { MergeReport } from "../lib/merge.ts";
+import type { CloudConfig, SyncStatus } from "../lib/sync.ts";
 
 type Props = {
-  recettes: Recette[];
-  onImporterFusion: (recettes: Recette[]) => RapportFusion;
-  onRemplacerTout: (recettes: Recette[]) => void;
-  configCloud: ConfigCloud | null;
-  statutSynchro: StatutSynchro;
-  onEnregistrerConfigCloud: (c: ConfigCloud) => void;
+  recipes: Recipe[];
+  onImportMerge: (recipes: Recipe[]) => MergeReport;
+  onReplaceAll: (recipes: Recipe[]) => void;
+  cloudConfig: CloudConfig | null;
+  syncStatus: SyncStatus;
+  onSaveCloudConfig: (c: CloudConfig) => void;
   /** Tire le serveur, fusionne, repousse. Renvoie un message pour l'UI. */
-  onSynchroniser: () => Promise<string>;
+  onSync: () => Promise<string>;
 };
 
 /** Texte lisible du statut de synchro (null = rien à afficher). */
-function texteStatutSynchro(s: StatutSynchro): { texte: string; erreur: boolean } | null {
-  switch (s.etat) {
-    case "en-cours":
-      return { texte: "Synchro en cours…", erreur: false };
+function syncStatusText(s: SyncStatus): { text: string; error: boolean } | null {
+  switch (s.status) {
+    case "syncing":
+      return { text: "Synchro en cours…", error: false };
     case "ok":
       return {
-        texte: `Dernière synchro réussie le ${new Date(s.quand).toLocaleString("fr-FR")}.`,
-        erreur: false,
+        text: `Dernière synchro réussie le ${new Date(s.when).toLocaleString("fr-FR")}.`,
+        error: false,
       };
-    case "erreur":
-      return { texte: `Erreur de synchro : ${s.message}`, erreur: true };
+    case "error":
+      return { text: `Erreur de synchro : ${s.message}`, error: true };
     default:
       return null;
   }
 }
 
-export function Reglages({
-  recettes,
-  onImporterFusion,
-  onRemplacerTout,
-  configCloud,
-  statutSynchro,
-  onEnregistrerConfigCloud,
-  onSynchroniser,
+export function Settings({
+  recipes,
+  onImportMerge,
+  onReplaceAll,
+  cloudConfig,
+  syncStatus,
+  onSaveCloudConfig,
+  onSync,
 }: Props) {
   const [message, setMessage] = useState("");
-  const [erreur, setErreur] = useState("");
-  const [confirmerRemplacer, setConfirmerRemplacer] = useState(false);
-  const [modeEnCours, setModeEnCours] = useState<"fusion" | "remplacer">("fusion");
+  const [error, setError] = useState("");
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const [currentMode, setCurrentMode] = useState<"fusion" | "remplacer">("fusion");
   const fichier = useRef<HTMLInputElement>(null);
   // Brouillon du formulaire cloud (validé par « Enregistrer »).
-  const [urlCloud, setUrlCloud] = useState(configCloud?.url ?? "");
-  const [codeCloud, setCodeCloud] = useState(configCloud?.code ?? "");
-  const [actifCloud, setActifCloud] = useState(configCloud?.actif ?? false);
+  const [cloudUrl, setCloudUrl] = useState(cloudConfig?.url ?? "");
+  const [cloudCode, setCloudCode] = useState(cloudConfig?.code ?? "");
+  const [cloudActive, setCloudActive] = useState(cloudConfig?.active ?? false);
 
-  function enregistrerCloud() {
-    const cfg: ConfigCloud = { url: urlCloud.trim(), code: codeCloud, actif: actifCloud };
-    if (cfg.actif && cfg.url === "") {
-      setErreur("L'URL du serveur est obligatoire pour activer la synchro.");
+  function saveCloud() {
+    const cfg: CloudConfig = { url: cloudUrl.trim(), code: cloudCode, active: cloudActive };
+    if (cfg.active && cfg.url === "") {
+      setError("L'URL du serveur est obligatoire pour activer la synchro.");
       setMessage("");
       return;
     }
-    onEnregistrerConfigCloud(cfg);
-    setErreur("");
-    setMessage(cfg.actif ? "Synchro activée — premier échange en cours…" : "Synchro désactivée.");
+    onSaveCloudConfig(cfg);
+    setError("");
+    setMessage(cfg.active ? "Synchro activée — premier échange en cours…" : "Synchro désactivée.");
   }
 
-  async function synchroniserMaintenant() {
+  async function syncNow() {
     setMessage("");
-    setErreur("");
-    const m = await onSynchroniser();
-    if (m.startsWith("Échec")) setErreur(m);
+    setError("");
+    const m = await onSync();
+    if (m.startsWith("Échec")) setError(m);
     else setMessage(m);
   }
 
-  function telecharger() {
-    const json = exporterJSON(recettes);
+  function download() {
+    const json = exportJSON(recipes);
     const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    const jour = new Date().toISOString().slice(0, 10);
+    const day = new Date().toISOString().slice(0, 10);
     a.href = url;
-    a.download = `glouton-${jour}.json`;
+    a.download = `glouton-${day}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    setMessage(`${recettes.length} recette(s) exportée(s).`);
-    setErreur("");
+    setMessage(`${recipes.length} recette(s) exportée(s).`);
+    setError("");
   }
 
-  function choisirFichier(mode: "fusion" | "remplacer") {
-    setModeEnCours(mode);
+  function pickFile(mode: "fusion" | "remplacer") {
+    setCurrentMode(mode);
     fichier.current?.click();
   }
 
-  async function chargerFichier(e: React.ChangeEvent<HTMLInputElement>) {
+  async function loadFile(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     e.target.value = "";
-    setConfirmerRemplacer(false);
+    setConfirmReplace(false);
     if (!f) return;
     try {
-      const texte = await f.text();
-      const liste = importerJSON(texte);
-      if (modeEnCours === "fusion") {
-        const rapport = onImporterFusion(liste);
+      const text = await f.text();
+      const list = importJSON(text);
+      if (currentMode === "fusion") {
+        const report = onImportMerge(list);
         setMessage(
-          `Import : ${rapport.ajoutes} ajoutée(s), ${rapport.misesAJour} mise(s) à jour, ${rapport.doublons} doublon(s) ignoré(s) — ${rapport.resultat.length} recette(s) au total.`,
+          `Import : ${report.added} ajoutée(s), ${report.updated} mise(s) à day, ${report.skipped} doublon(s) ignoré(s) — ${report.result.length} recette(s) au total.`,
         );
       } else {
-        onRemplacerTout(liste);
-        setMessage(`${liste.length} recette(s) importée(s) — le carnet a été remplacé.`);
+        onReplaceAll(list);
+        setMessage(`${list.length} recette(s) importée(s) — le carnet a été remplacé.`);
       }
-      setErreur("");
+      setError("");
     } catch (err) {
-      setErreur(err instanceof Error ? err.message : "Import impossible.");
+      setError(err instanceof Error ? err.message : "Import impossible.");
       setMessage("");
     }
   }
@@ -125,14 +125,14 @@ export function Reglages({
         <p>
           Télécharge tout le carnet dans un fichier JSON. C'est ta sauvegarde :
           les recettes vivent dans ce navigateur
-          {configCloud?.actif
+          {cloudConfig?.active
             ? ", et sont aussi synchronisées avec ton serveur Cloudflare (voir ci-dessous)"
             : ", et rien n'est envoyé sur Internet"}
           .
         </p>
         <div className="reglages-actions">
-          <button className="bouton principal" onClick={telecharger}>
-            Exporter ({recettes.length} recette{recettes.length > 1 ? "s" : ""})
+          <button className="bouton principal" onClick={download}>
+            Exporter ({recipes.length} recette{recipes.length > 1 ? "s" : ""})
           </button>
         </div>
       </div>
@@ -146,23 +146,23 @@ export function Reglages({
           <strong>Rien n'est effacé.</strong>
         </p>
         <div className="reglages-actions">
-          <button className="bouton principal" onClick={() => choisirFichier("fusion")}>
+          <button className="bouton principal" onClick={() => pickFile("fusion")}>
             Choisir un fichier… (ajoute au carnet)
           </button>
-          {confirmerRemplacer ? (
+          {confirmReplace ? (
             <>
               <button
                 className="bouton danger"
-                onClick={() => choisirFichier("remplacer")}
+                onClick={() => pickFile("remplacer")}
               >
-                Confirmer — remplacer les {recettes.length} recette(s) actuelles
+                Confirmer — remplacer les {recipes.length} recette(s) actuelles
               </button>
-              <button className="bouton discret" onClick={() => setConfirmerRemplacer(false)}>
+              <button className="bouton discret" onClick={() => setConfirmReplace(false)}>
                 Annuler
               </button>
             </>
           ) : (
-            <button className="bouton danger" onClick={() => setConfirmerRemplacer(true)}>
+            <button className="bouton danger" onClick={() => setConfirmReplace(true)}>
               Remplacer tout par un fichier…
             </button>
           )}
@@ -170,7 +170,7 @@ export function Reglages({
             ref={fichier}
             type="file"
             accept="application/json,.json"
-            onChange={chargerFichier}
+            onChange={loadFile}
             style={{ display: "none" }}
           />
         </div>
@@ -183,7 +183,7 @@ export function Reglages({
           Worker Cloudflare (voir <code>cloudflare/wrangler.toml</code>) : le carnet est poussé
           vers le serveur après chaque modification et tiré au démarrage.{" "}
           <strong>L'app reste locale et marche hors-ligne</strong> : le serveur n'est qu'une
-          sauvegarde. Ajouts, mises à jour <em>et suppressions</em> sont propagés
+          sauvegarde. Ajouts, mises à day <em>et suppressions</em> sont propagés
           (les suppressions passent par des tombstones datées).
         </p>
         <div className="champ">
@@ -192,48 +192,48 @@ export function Reglages({
             id="cloud-url"
             type="url"
             placeholder="https://glouton.<ton-compte>.workers.dev"
-            value={urlCloud}
-            onChange={(e) => setUrlCloud(e.target.value)}
+            value={cloudUrl}
+            onChange={(e) => setCloudUrl(e.target.value)}
           />
         </div>
         <div className="champ">
           <label htmlFor="cloud-code">
-            Code d'accès (si le secret <code>ACCES_CODE</code> est posé côté serveur)
+            Code d'accès (si le secret <code>ACCESS_CODE</code> est posé côté serveur)
           </label>
           <input
             id="cloud-code"
             type="password"
             autoComplete="off"
-            value={codeCloud}
-            onChange={(e) => setCodeCloud(e.target.value)}
+            value={cloudCode}
+            onChange={(e) => setCloudCode(e.target.value)}
           />
         </div>
         <label className="case">
           <input
             type="checkbox"
-            checked={actifCloud}
-            onChange={(e) => setActifCloud(e.target.checked)}
+            checked={cloudActive}
+            onChange={(e) => setCloudActive(e.target.checked)}
           />
           Activer la synchronisation
         </label>
         <div className="reglages-actions">
-          <button className="bouton principal" onClick={enregistrerCloud}>
+          <button className="bouton principal" onClick={saveCloud}>
             Enregistrer
           </button>
           <button
             className="bouton"
-            disabled={!actifCloud || urlCloud.trim() === ""}
-            onClick={synchroniserMaintenant}
+            disabled={!cloudActive || cloudUrl.trim() === ""}
+            onClick={syncNow}
           >
             Synchroniser maintenant
           </button>
         </div>
         {(() => {
-          const s = texteStatutSynchro(statutSynchro);
+          const s = syncStatusText(syncStatus);
           if (!s) return null;
           return (
-            <p className={s.erreur ? "erreur" : "vide"} role={s.erreur ? "alert" : "status"}>
-              {s.texte}
+            <p className={s.error ? "erreur" : "vide"} role={s.error ? "alert" : "status"}>
+              {s.text}
             </p>
           );
         })()}
@@ -244,7 +244,7 @@ export function Reglages({
         <p>
           Dans le stockage local de ce navigateur, sous la clé{" "}
           <code>glouton.recettes.v2</code>
-          {configCloud?.actif
+          {cloudConfig?.active
             ? ", et une copie est synchronisée sur ton serveur Cloudflare (section ci-dessus)."
             : ". Conséquence à connaître : le carnet est propre à cet appareil et à ce navigateur. Une recette ajoutée sur le téléphone n'apparaîtra pas sur l'ordinateur."}{" "}
           L'export JSON reste le moyen de transporter le carnet à la main.
@@ -256,9 +256,9 @@ export function Reglages({
           {message}
         </p>
       )}
-      {erreur !== "" && (
+      {error !== "" && (
         <p className="erreur" role="alert">
-          {erreur}
+          {error}
         </p>
       )}
     </>

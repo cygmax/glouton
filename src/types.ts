@@ -1,83 +1,113 @@
-export type Difficulte = "facile" | "moyen" | "difficile";
+export type Difficulty = "easy" | "medium" | "hard";
 
-export type Categorie =
-  | "aperitif"
-  | "entree"
-  | "plat"
-  | "accompagnement"
+export type Category =
+  | "appetizer"
+  | "starter"
+  | "main"
+  | "side"
   | "dessert"
-  | "patisserie"
-  | "boisson"
-  | "petit-dejeuner";
+  | "pastry"
+  | "drink"
+  | "breakfast";
 
 export type Ingredient = {
   id: string;
-  nom: string;
+  name: string;
   /** null = "à volonté" (sel, poivre, cacao…) */
-  quantite: number | null;
+  quantity: number | null;
   /** "g", "cl", "c. à s.", "" (pièce) */
-  unite: string;
+  unit: string;
 };
 
-export type Etape = {
+export type Step = {
   id: string;
-  texte: string;
+  text: string;
   /** Titre du groupe (ex. « La farce ») ; null = étape hors groupe.
    *  Les étapes consécutives partageant le même titre forment un groupe. */
-  groupe: string | null;
+  group: string | null;
   /** Minuteur de l'étape en minutes ; null = pas de minuteur. */
-  minuteur: number | null;
+  timer: number | null;
 };
 
-export type Recette = {
+export type Recipe = {
   id: string;
-  titre: string;
+  title: string;
   ingredients: Ingredient[];
-  etapes: Etape[];
-  difficulte: Difficulte;
-  categorie: Categorie;
-  duree_preparation: number;
-  duree_cuisson: number;
-  temps_repos: number;
-  portions: number;
+  steps: Step[];
+  difficulty: Difficulty;
+  category: Category;
+  prep_time: number;
+  cook_time: number;
+  rest_time: number;
+  servings: number;
   tips: string;
   note: number;
-  favori: boolean;
+  favorite: boolean;
   source: string;
-  essais: number;
-  derniere_fois: string | null;
-  cree_le: string;
-  modifie_le: string;
+  times_made: number;
+  last_made_at: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
 /** Une entrée du journal de cuisine : la recette a été faite à cette date. */
-export type Essai = {
+export type JournalEntry = {
   id: string;
-  recette_id: string;
+  recipe_id: string;
   /** date locale yyyy-MM-dd */
   date: string;
-  commentaire: string;
+  comment: string;
 };
 
-export const CATEGORIES: { value: Categorie; label: string }[] = [
-  { value: "aperitif", label: "Apéritif" },
-  { value: "entree", label: "Entrée" },
-  { value: "plat", label: "Plat" },
-  { value: "accompagnement", label: "Accompagnement" },
+export const CATEGORIES: { value: Category; label: string }[] = [
+  { value: "appetizer", label: "Apéritif" },
+  { value: "starter", label: "Entrée" },
+  { value: "main", label: "Plat" },
+  { value: "side", label: "Accompagnement" },
   { value: "dessert", label: "Dessert" },
-  { value: "patisserie", label: "Pâtisserie" },
-  { value: "boisson", label: "Boisson" },
-  { value: "petit-dejeuner", label: "Petit-déjeuner" },
+  { value: "pastry", label: "Pâtisserie" },
+  { value: "drink", label: "Boisson" },
+  { value: "breakfast", label: "Petit-déjeuner" },
 ];
 
-export const DIFFICULTES: Difficulte[] = ["facile", "moyen", "difficile"];
+export const DIFFICULTIES: Difficulty[] = ["easy", "medium", "hard"];
 
-const CATEGORIE_LABELS: Record<Categorie, string> = Object.fromEntries(
+/** Anciennes valeurs françaises (données stockées v2, exports v2) → valeur anglaise. */
+export const LEGACY_CATEGORY: Record<string, Category> = {
+  aperitif: "appetizer",
+  entree: "starter",
+  plat: "main",
+  accompagnement: "side",
+  dessert: "dessert",
+  patisserie: "pastry",
+  boisson: "drink",
+  "petit-dejeuner": "breakfast",
+};
+
+/** Idem pour les difficultés. */
+export const LEGACY_DIFFICULTY: Record<string, Difficulty> = {
+  facile: "easy",
+  moyen: "medium",
+  difficile: "hard",
+};
+
+const CATEGORY_LABELS: Record<Category, string> = Object.fromEntries(
   CATEGORIES.map((c) => [c.value, c.label]),
-) as Record<Categorie, string>;
+) as Record<Category, string>;
 
-export function labelCategorie(c: Categorie): string {
-  return CATEGORIE_LABELS[c] ?? c;
+export function categoryLabel(c: Category): string {
+  return CATEGORY_LABELS[c] ?? c;
 }
 
-export const UNITES = ["", "g", "kg", "ml", "cl", "l", "c. à c.", "c. à s.", "pincée", "tranche"];
+const DIFFICULTY_LABELS: Record<Difficulty, string> = {
+  easy: "Facile",
+  medium: "Moyen",
+  hard: "Difficile",
+};
+
+/** Label français affiché dans l'UI (la valeur stockée est en anglais). */
+export function difficultyLabel(d: Difficulty): string {
+  return DIFFICULTY_LABELS[d] ?? d;
+}
+
+export const UNITS = ["", "g", "kg", "ml", "cl", "l", "c. à c.", "c. à s.", "pincée", "tranche"];

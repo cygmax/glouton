@@ -1,21 +1,22 @@
 import { useMemo } from "react";
-import type { Essai, Recette } from "../types.ts";
-import { CLE_JOURNAL, lireTableau } from "../storage.ts";
-import { calculerStats } from "../lib/stats.ts";
-import { formaterDuree } from "../lib/format.ts";
+import type { JournalEntry, Recipe } from "../types.ts";
+import { difficultyLabel } from "../types.ts";
+import { KEY_JOURNAL, readArray } from "../storage.ts";
+import { computeStats } from "../lib/stats.ts";
+import { formatDuration } from "../lib/format.ts";
 
 type Props = {
-  recettes: Recette[];
+  recipes: Recipe[];
 };
 
-export function Stats({ recettes }: Props) {
+export function Stats({ recipes }: Props) {
   const stats = useMemo(
-    () => calculerStats(recettes, lireTableau<Essai>(CLE_JOURNAL)),
-    [recettes],
+    () => computeStats(recipes, readArray<JournalEntry>(KEY_JOURNAL)),
+    [recipes],
   );
 
-  const maxCategorie = Math.max(1, ...stats.parCategorie.map((c) => c.compte));
-  const maxMois = Math.max(1, ...stats.parMois.map((m) => m.compte));
+  const topCategory = Math.max(1, ...stats.byCategory.map((c) => c.count));
+  const maxMonth = Math.max(1, ...stats.byMonth.map((m) => m.count));
 
   return (
     <>
@@ -27,66 +28,66 @@ export function Stats({ recettes }: Props) {
           <span className="stat-label">recette{stats.total > 1 ? "s" : ""}</span>
         </div>
         <div className="stat-carte">
-          <span className="stat-chiffre">{stats.essaisTotal}</span>
-          <span className="stat-label">fois cuisiné{stats.essaisTotal > 1 ? "s" : ""}</span>
+          <span className="stat-chiffre">{stats.totalCooked}</span>
+          <span className="stat-label">fois cuisiné{stats.totalCooked > 1 ? "s" : ""}</span>
         </div>
         <div className="stat-carte">
-          <span className="stat-chiffre">{stats.favoris}</span>
-          <span className="stat-label">favori{stats.favoris > 1 ? "s" : ""}</span>
+          <span className="stat-chiffre">{stats.favorites}</span>
+          <span className="stat-label">favori{stats.favorites > 1 ? "s" : ""}</span>
         </div>
         <div className="stat-carte">
-          <span className="stat-chiffre">{formaterDuree(stats.dureeTotaleMinutes)}</span>
+          <span className="stat-chiffre">{formatDuration(stats.totalMinutes)}</span>
           <span className="stat-label">de recettes cumulées</span>
         </div>
       </div>
 
       <h2 className="section-titre">Par catégorie</h2>
       <div className="barres">
-        {stats.parCategorie
-          .filter((c) => c.compte > 0)
+        {stats.byCategory
+          .filter((c) => c.count > 0)
           .map((c) => (
             <div className="barre" key={c.value}>
               <span className="barre-label">{c.label}</span>
               <div className="barre-piste">
                 <div
                   className="barre-remplissage"
-                  style={{ width: `${Math.round((c.compte / maxCategorie) * 100)}%` }}
+                  style={{ width: `${Math.round((c.count / topCategory) * 100)}%` }}
                 />
               </div>
-              <span className="barre-compte">{c.compte}</span>
+              <span className="barre-compte">{c.count}</span>
             </div>
           ))}
-        {stats.parCategorie.every((c) => c.compte === 0) && (
+        {stats.byCategory.every((c) => c.count === 0) && (
           <p className="vide">Aucune recette pour le moment.</p>
         )}
       </div>
 
       <h2 className="section-titre">Par difficulté</h2>
       <div className="barres">
-        {stats.parDifficulte.map((d) => (
-          <div className="barre" key={d.difficulte}>
-            <span className="barre-label">{d.difficulte}</span>
+        {stats.byDifficulty.map((d) => (
+          <div className="barre" key={d.difficulty}>
+            <span className="barre-label">{difficultyLabel(d.difficulty)}</span>
             <div className="barre-piste">
               <div
-                className={`barre-remplissage ${d.difficulte}`}
+                className={`barre-remplissage ${d.difficulty}`}
                 style={{
-                  width: `${Math.round((d.compte / Math.max(1, stats.total)) * 100)}%`,
+                  width: `${Math.round((d.count / Math.max(1, stats.total)) * 100)}%`,
                 }}
               />
             </div>
-            <span className="barre-compte">{d.compte}</span>
+            <span className="barre-compte">{d.count}</span>
           </div>
         ))}
       </div>
 
       <h2 className="section-titre">Essais des 12 derniers mois</h2>
       <div className="histogramme">
-        {stats.parMois.map((m) => (
-          <div className="hist-colonne" key={m.mois}>
-            <span className="hist-valeur">{m.compte > 0 ? m.compte : ""}</span>
+        {stats.byMonth.map((m) => (
+          <div className="hist-colonne" key={m.month}>
+            <span className="hist-valeur">{m.count > 0 ? m.count : ""}</span>
             <div
               className="hist-barre"
-              style={{ height: `${Math.max(m.compte > 0 ? 6 : 2, Math.round((m.compte / maxMois) * 100))}%` }}
+              style={{ height: `${Math.max(m.count > 0 ? 6 : 2, Math.round((m.count / maxMonth) * 100))}%` }}
             />
             <span className="hist-label">{m.label}</span>
           </div>
@@ -94,12 +95,12 @@ export function Stats({ recettes }: Props) {
       </div>
 
       <h2 className="section-titre">Les plus cuisinées</h2>
-      {stats.plusCuisinees.length > 0 ? (
+      {stats.mostCooked.length > 0 ? (
         <ul className="stats-liste">
-          {stats.plusCuisinees.map((r) => (
+          {stats.mostCooked.map((r) => (
             <li key={r.id}>
-              <a href={`#/recette/${r.id}`}>{r.titre}</a>
-              <span className="stats-detail">faite {r.essais} fois</span>
+              <a href={`#/recipe/${r.id}`}>{r.title}</a>
+              <span className="stats-detail">faite {r.times_made} fois</span>
             </li>
           ))}
         </ul>
@@ -107,12 +108,12 @@ export function Stats({ recettes }: Props) {
         <p className="vide">Aucune recette faite pour le moment.</p>
       )}
 
-      <h2 className="section-titre">Jamais faites ({stats.jamaisFaites.length})</h2>
-      {stats.jamaisFaites.length > 0 && (
+      <h2 className="section-titre">Jamais faites ({stats.neverCooked.length})</h2>
+      {stats.neverCooked.length > 0 && (
         <ul className="stats-liste">
-          {stats.jamaisFaites.map((r) => (
+          {stats.neverCooked.map((r) => (
             <li key={r.id}>
-              <a href={`#/recette/${r.id}`}>{r.titre}</a>
+              <a href={`#/recipe/${r.id}`}>{r.title}</a>
             </li>
           ))}
         </ul>

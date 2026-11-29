@@ -1,77 +1,77 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Essai, Recette } from "./types.ts";
-import { CLE_JOURNAL, creerDepotLocalStorage, dupliquerRecette, ecrireTableau, lireTableau, nouvelId } from "./storage.ts";
-import type { Depot } from "./storage.ts";
-import { Carnet } from "./components/Carnet.tsx";
-import { FicheRecette } from "./components/FicheRecette.tsx";
-import { FormulaireRecette } from "./components/FormulaireRecette.tsx";
-import { ModeCuisine } from "./components/ModeCuisine.tsx";
-import { ListeCourses } from "./components/ListeCourses.tsx";
-import { QuoiCeSoir } from "./components/QuoiCeSoir.tsx";
+import type { JournalEntry, Recipe } from "./types.ts";
+import { KEY_JOURNAL, createLocalStorageStore, duplicateRecipe, writeArray, readArray, newId } from "./storage.ts";
+import type { Store } from "./storage.ts";
+import { RecipeBook } from "./components/RecipeBook.tsx";
+import { RecipeDetail } from "./components/RecipeDetail.tsx";
+import { RecipeForm } from "./components/RecipeForm.tsx";
+import { CookingMode } from "./components/CookingMode.tsx";
+import { ShoppingList } from "./components/ShoppingList.tsx";
+import { WhatTonight } from "./components/WhatTonight.tsx";
 import { Planning } from "./components/Planning.tsx";
 import { Journal } from "./components/Journal.tsx";
 import { Stats } from "./components/Stats.tsx";
-import { Reglages } from "./components/Reglages.tsx";
-import { isoLocal } from "./lib/dates.ts";
-import { fusionnerRecettes, type RapportFusion } from "./lib/fusion.ts";
+import { Settings } from "./components/Settings.tsx";
+import { toLocalISO } from "./lib/dates.ts";
+import { mergeRecipes, type MergeReport } from "./lib/merge.ts";
 import {
-  ajouterSuppression,
-  detecterOrigineWorker,
-  ecrireConfigCloud,
-  ecrireSuppressions,
-  fusionnerSuppressions,
-  lireConfigCloud,
-  lireSuppressions,
-  pousserVersCloud,
-  tirerDepuisCloud,
-  type ConfigCloud,
-  type StatutSynchro,
-} from "./lib/synchro.ts";
+  addTombstone,
+  detectWorkerOrigin,
+  writeCloudConfig,
+  writeTombstones,
+  mergeTombstones,
+  readCloudConfig,
+  readTombstones,
+  pushToCloud,
+  pullFromCloud,
+  type CloudConfig,
+  type SyncStatus,
+} from "./lib/sync.ts";
 
-export type Vue =
-  | "carnet"
-  | "fiche"
-  | "formulaire"
-  | "cuisine"
-  | "courses"
-  | "soir"
+export type View =
+  | "book"
+  | "recipe"
+  | "form"
+  | "cooking"
+  | "shopping"
+  | "tonight"
   | "planning"
   | "journal"
   | "stats"
-  | "reglages";
+  | "settings";
 
-type Route = { vue: Vue; id: string | null };
+type Route = { view: View; id: string | null };
 
 /**
- * Découpe le hash en route : `#/recette/<id>`, `#/cuisine/<id>`, `#/modifier/<id>`,
- * `#/nouveau`, `#/courses`, `#/soir`, `#/reglages`. Vide ou inconnu → carnet.
+ * Découpe le hash en route : `#/recipe/<id>`, `#/cooking/<id>`, `#/edit/<id>`,
+ * `#/new`, `#/shopping`, `#/tonight`, `#/settings`. Vide ou inconnu → carnet.
  */
 function lireHash(): Route {
-  const parties = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
-  const [page, id] = parties;
+  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const [page, id] = parts;
   switch (page) {
-    case "recette":
-      return { vue: "fiche", id: id ?? null };
-    case "nouveau":
-      return { vue: "formulaire", id: null };
-    case "modifier":
-      return { vue: "formulaire", id: id ?? null };
-    case "cuisine":
-      return { vue: "cuisine", id: id ?? null };
-    case "courses":
-      return { vue: "courses", id: null };
-    case "soir":
-      return { vue: "soir", id: null };
+    case "recipe":
+      return { view: "recipe", id: id ?? null };
+    case "new":
+      return { view: "form", id: null };
+    case "edit":
+      return { view: "form", id: id ?? null };
+    case "cooking":
+      return { view: "cooking", id: id ?? null };
+    case "shopping":
+      return { view: "shopping", id: null };
+    case "tonight":
+      return { view: "tonight", id: null };
     case "planning":
-      return { vue: "planning", id: null };
+      return { view: "planning", id: null };
     case "journal":
-      return { vue: "journal", id: null };
+      return { view: "journal", id: null };
     case "stats":
-      return { vue: "stats", id: null };
-    case "reglages":
-      return { vue: "reglages", id: null };
+      return { view: "stats", id: null };
+    case "settings":
+      return { view: "settings", id: null };
     default:
-      return { vue: "carnet", id: null };
+      return { view: "book", id: null };
   }
 }
 
@@ -94,42 +94,42 @@ function Logo() {
 }
 
 export function App() {
-  const depot: Depot = useMemo(() => creerDepotLocalStorage(), []);
-  const [recettes, setRecettes] = useState<Recette[]>(() => depot.lister());
+  const depot: Store = useMemo(() => createLocalStorageStore(), []);
+  const [recipes, setRecipes] = useState<Recipe[]>(() => depot.list());
   const [route, setRoute] = useState<Route>(() => lireHash());
-  const [recetteEdition, setRecetteEdition] = useState<Recette | null>(null);
+  const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
   // Synchro Cloudflare (optionnelle) : local-first, le cloud n'est qu'une
   // sauvegarde/synchro — l'app marche sans.
-  const [cfgCloud, setCfgCloud] = useState<ConfigCloud | null>(() => lireConfigCloud());
-  const cloudActif = cfgCloud?.actif === true;
-  const [synchro, setSynchro] = useState<StatutSynchro>(() =>
-    cfgCloud?.actif ? { etat: "en-cours" } : { etat: "inactif" },
+  const [cloudConfig, setCloudConfig] = useState<CloudConfig | null>(() => readCloudConfig());
+  const cloudActive = cloudConfig?.active === true;
+  const [sync, setSync] = useState<SyncStatus>(() =>
+    cloudConfig?.active ? { status: "syncing" } : { status: "idle" },
   );
 
-  const { vue, id: idActif } = route;
+  const { view, id: activeId } = route;
 
   // La route vient du hash : bouton retour du navigateur, liens profonds et
   // rechargement directement sur une fiche fonctionnent ainsi.
   useEffect(() => {
-    function surveiller() {
+    function watchHash() {
       const r = lireHash();
       setRoute(r);
-      setRecetteEdition(r.vue === "formulaire" && r.id ? depot.obtenir(r.id) ?? null : null);
+      setEditingRecipe(r.view === "form" && r.id ? depot.get(r.id) ?? null : null);
     }
-    surveiller();
-    window.addEventListener("hashchange", surveiller);
-    return () => window.removeEventListener("hashchange", surveiller);
+    watchHash();
+    window.addEventListener("hashchange", watchHash);
+    return () => window.removeEventListener("hashchange", watchHash);
   }, [depot]);
 
   /** Pousse le carnet + les tombstones vers le Worker si la synchro est active. */
-  async function pousserMaintenant(): Promise<void> {
-    if (!cfgCloud?.actif) return;
-    setSynchro({ etat: "en-cours" });
+  async function pushNow(): Promise<void> {
+    if (!cloudConfig?.active) return;
+    setSync({ status: "syncing" });
     try {
-      await pousserVersCloud(cfgCloud, depot.lister(), lireSuppressions());
-      setSynchro({ etat: "ok", quand: new Date().toISOString() });
+      await pushToCloud(cloudConfig, depot.list(), readTombstones());
+      setSync({ status: "ok", when: new Date().toISOString() });
     } catch (e) {
-      setSynchro({ etat: "erreur", message: e instanceof Error ? e.message : String(e) });
+      setSync({ status: "error", message: e instanceof Error ? e.message : String(e) });
     }
   }
 
@@ -138,136 +138,136 @@ export function App() {
    * fusionne le reste (ajout + mise à jour), puis repousse le résultat.
    * Renvoie un message pour l'UI.
    */
-  async function tirerEtPousser(): Promise<string> {
-    if (!cfgCloud?.actif) return "Synchronisation désactivée.";
-    setSynchro({ etat: "en-cours" });
+  async function pullAndPush(): Promise<string> {
+    if (!cloudConfig?.active) return "Synchronisation désactivée.";
+    setSync({ status: "syncing" });
     try {
-      const distante = await tirerDepuisCloud(cfgCloud);
-      const idsSupprimes = new Set(distante.supprimes.map((s) => s.id));
-      const locaux = depot.lister();
-      const survivants = locaux.filter((r) => !idsSupprimes.has(r.id));
-      const supprimes = fusionnerSuppressions(lireSuppressions(), distante.supprimes);
-      const rapport = fusionnerRecettes(survivants, distante.recettes);
-      ecrireSuppressions(supprimes);
-      if (survivants.length !== locaux.length || rapport.ajoutes > 0 || rapport.misesAJour > 0) {
-        depot.remplacerTout(rapport.resultat);
-        setRecettes(depot.lister());
+      const remote = await pullFromCloud(cloudConfig);
+      const deletedIds = new Set(remote.tombstones.map((s) => s.id));
+      const local = depot.list();
+      const survivors = local.filter((r) => !deletedIds.has(r.id));
+      const tombstones = mergeTombstones(readTombstones(), remote.tombstones);
+      const report = mergeRecipes(survivors, remote.recipes);
+      writeTombstones(tombstones);
+      if (survivors.length !== local.length || report.added > 0 || report.updated > 0) {
+        depot.replaceAll(report.result);
+        setRecipes(depot.list());
       }
-      await pousserVersCloud(cfgCloud, depot.lister(), supprimes);
-      setSynchro({ etat: "ok", quand: new Date().toISOString() });
-      const supprimees = locaux.length - survivants.length;
-      return `Synchro OK : ${rapport.ajoutes} ajoutée(s), ${rapport.misesAJour} mise(s) à jour, ${supprimees} supprimée(s) depuis le serveur — ${rapport.resultat.length} recette(s) au total.`;
+      await pushToCloud(cloudConfig, depot.list(), tombstones);
+      setSync({ status: "ok", when: new Date().toISOString() });
+      const deletedCount = local.length - survivors.length;
+      return `Synchro OK : ${report.added} ajoutée(s), ${report.updated} mise(s) à jour, ${deletedCount} supprimée(s) depuis le serveur — ${report.result.length} recette(s) au total.`;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      setSynchro({ etat: "erreur", message });
+      setSync({ status: "error", message });
       return `Échec de la synchro : ${message}`;
     }
   }
 
-  function rafraichir() {
-    setRecettes(depot.lister());
-    void pousserMaintenant();
+  function refresh() {
+    setRecipes(depot.list());
+    void pushNow();
   }
 
   // Au démarrage (et à l'activation de la synchro) : tirer le cloud et fusionner.
   useEffect(() => {
-    if (cloudActif) void tirerEtPousser();
+    if (cloudActive) void pullAndPush();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cloudActif]);
+  }, [cloudActive]);
 
   // Si l'app est servie par le Worker Glouton (glouton.cygma.store) et qu'aucune
   // config cloud n'existe encore, l'activer automatiquement sur cette origine :
   // les données partent alors dans D1 via l'API. Une config existante (même
   // désactivée) est toujours respectée.
   useEffect(() => {
-    if (lireConfigCloud() !== null) return;
-    let annule = false;
-    void detecterOrigineWorker().then((cfg) => {
-      if (annule || !cfg) return;
-      ecrireConfigCloud(cfg);
-      setCfgCloud(cfg);
+    if (readCloudConfig() !== null) return;
+    let cancelled = false;
+    void detectWorkerOrigin().then((cfg) => {
+      if (cancelled || !cfg) return;
+      writeCloudConfig(cfg);
+      setCloudConfig(cfg);
     });
     return () => {
-      annule = true;
+      cancelled = true;
     };
   }, []);
 
-  function enregistrerConfigCloud(c: ConfigCloud) {
-    ecrireConfigCloud(c);
-    setCfgCloud(c);
+  function saveCloudConfig(c: CloudConfig) {
+    writeCloudConfig(c);
+    setCloudConfig(c);
   }
 
-  function naviguer(h: string) {
+  function navigate(h: string) {
     location.hash = h;
   }
 
-  function enregistrer(recette: Recette) {
-    if (recetteEdition) {
-      depot.modifier(recette);
+  function save(recipe: Recipe) {
+    if (editingRecipe) {
+      depot.update(recipe);
     } else {
-      depot.creer(recette);
+      depot.create(recipe);
     }
-    rafraichir();
-    naviguer(`#/recette/${recette.id}`);
+    refresh();
+    navigate(`#/recipe/${recipe.id}`);
   }
 
-  function supprimer(id: string) {
-    depot.supprimer(id);
+  function remove(id: string) {
+    depot.remove(id);
     // Tombstone : la suppression est propagée au cloud puis aux autres appareils.
-    ecrireSuppressions(ajouterSuppression(lireSuppressions(), id));
-    rafraichir();
-    naviguer("#/");
+    writeTombstones(addTombstone(readTombstones(), id));
+    refresh();
+    navigate("#/");
   }
 
   /** Import en fusion : ajoute ce qui n'existe pas, ne efface rien. */
-  function importerFusion(liste: Recette[]): RapportFusion {
-    const rapport = fusionnerRecettes(recettes, liste);
-    depot.remplacerTout(rapport.resultat);
-    rafraichir();
-    return rapport;
+  function importMerge(list: Recipe[]): MergeReport {
+    const report = mergeRecipes(recipes, list);
+    depot.replaceAll(report.result);
+    refresh();
+    return report;
   }
 
   /** Duplique la recette et ouvre le formulaire sur la copie. */
-  function dupliquer(r: Recette) {
-    const copie = dupliquerRecette(r);
-    depot.creer(copie);
-    rafraichir();
-    naviguer(`#/modifier/${copie.id}`);
+  function duplicate(r: Recipe) {
+    const copy = duplicateRecipe(r);
+    depot.create(copy);
+    refresh();
+    navigate(`#/edit/${copy.id}`);
   }
 
   /** « Je l'ai faite aujourd'hui » : compteur + dernière fois + entrée au journal. */
-  function marquerFaite(r: Recette) {
-    const maintenant = new Date();
-    depot.modifier({
+  function markCooked(r: Recipe) {
+    const now = new Date();
+    depot.update({
       ...r,
-      essais: r.essais + 1,
-      derniere_fois: maintenant.toISOString(),
-      modifie_le: maintenant.toISOString(),
+      times_made: r.times_made + 1,
+      last_made_at: now.toISOString(),
+      updated_at: now.toISOString(),
     });
-    const journal = lireTableau<Essai>(CLE_JOURNAL);
+    const journal = readArray<JournalEntry>(KEY_JOURNAL);
     journal.push({
-      id: nouvelId(),
-      recette_id: r.id,
-      date: isoLocal(maintenant),
-      commentaire: "",
+      id: newId(),
+      recipe_id: r.id,
+      date: toLocalISO(now),
+      comment: "",
     });
-    ecrireTableau(CLE_JOURNAL, journal);
-    rafraichir();
+    writeArray(KEY_JOURNAL, journal);
+    refresh();
   }
 
-  const recetteActive = idActif ? recettes.find((r) => r.id === idActif) ?? null : null;
+  const activeRecipe = activeId ? recipes.find((r) => r.id === activeId) ?? null : null;
 
   // Garde-fou : une fiche/mode cuisine vers une recette supprimée renvoie au carnet.
   useEffect(() => {
-    if ((vue === "fiche" || vue === "cuisine") && idActif && !recetteActive) {
+    if ((view === "recipe" || view === "cooking") && activeId && !activeRecipe) {
       location.hash = "#/";
     }
-  }, [vue, idActif, recetteActive]);
+  }, [view, activeId, activeRecipe]);
 
   // Titre d'onglet.
   useEffect(() => {
-    document.title = recetteActive && vue !== "carnet" ? `${recetteActive.titre} — Glouton` : "Glouton";
-  }, [recetteActive, vue]);
+    document.title = activeRecipe && view !== "book" ? `${activeRecipe.title} — Glouton` : "Glouton";
+  }, [activeRecipe, view]);
 
   return (
     <div className="app">
@@ -277,77 +277,77 @@ export function App() {
           <span className="marque-titre">Glouton</span>
         </a>
         <nav className="nav" aria-label="Navigation principale">
-          <a className={vue === "carnet" ? "actif" : ""} href="#/">
+          <a className={view === "book" ? "actif" : ""} href="#/">
             Carnet
           </a>
-          <a className={vue === "planning" ? "actif" : ""} href="#/planning">
+          <a className={view === "planning" ? "actif" : ""} href="#/planning">
             Planning
           </a>
-          <a className={vue === "courses" ? "actif" : ""} href="#/courses">
+          <a className={view === "shopping" ? "actif" : ""} href="#/shopping">
             Courses
           </a>
-          <a className={vue === "soir" ? "actif" : ""} href="#/soir">
+          <a className={view === "tonight" ? "actif" : ""} href="#/tonight">
             Ce soir ?
           </a>
-          <a className={vue === "reglages" ? "actif" : ""} href="#/reglages">
+          <a className={view === "settings" ? "actif" : ""} href="#/settings">
             Réglages
           </a>
         </nav>
       </header>
 
       <main className="contenu">
-        {vue === "carnet" && <Carnet recettes={recettes} />}
+        {view === "book" && <RecipeBook recipes={recipes} />}
 
-        {vue === "fiche" && recetteActive && (
-          <FicheRecette
-            recette={recetteActive}
-            onSupprimer={() => supprimer(recetteActive.id)}
-            onFaite={() => marquerFaite(recetteActive)}
-            onDupliquer={() => dupliquer(recetteActive)}
+        {view === "recipe" && activeRecipe && (
+          <RecipeDetail
+            recipe={activeRecipe}
+            onDelete={() => remove(activeRecipe.id)}
+            onCooked={() => markCooked(activeRecipe)}
+            onDuplicate={() => duplicate(activeRecipe)}
           />
         )}
 
-        {vue === "formulaire" && (
-          <FormulaireRecette
-            recetteInitiale={recetteEdition}
-            onEnregistrer={enregistrer}
-            onAnnuler={() =>
-              recetteEdition ? naviguer(`#/recette/${recetteEdition.id}`) : naviguer("#/")
+        {view === "form" && (
+          <RecipeForm
+            initialRecipe={editingRecipe}
+            onSave={save}
+            onCancel={() =>
+              editingRecipe ? navigate(`#/recipe/${editingRecipe.id}`) : navigate("#/")
             }
           />
         )}
 
-        {vue === "cuisine" && recetteActive && <ModeCuisine recette={recetteActive} />}
+        {view === "cooking" && activeRecipe && <CookingMode recipe={activeRecipe} />}
 
-        {vue === "courses" && <ListeCourses recettes={recettes} />}
+        {view === "shopping" && <ShoppingList recipes={recipes} />}
 
-        {vue === "soir" && <QuoiCeSoir recettes={recettes} />}
+        {view === "tonight" && <WhatTonight recipes={recipes} />}
 
-        {vue === "planning" && <Planning recettes={recettes} />}
+        {view === "planning" && <Planning recipes={recipes} />}
 
-        {vue === "journal" && <Journal recettes={recettes} />}
+        {view === "journal" && <Journal recipes={recipes} />}
 
-        {vue === "stats" && <Stats recettes={recettes} />}
+        {view === "stats" && <Stats recipes={recipes} />}
 
-        {vue === "reglages" && (
-          <Reglages
-            recettes={recettes}
-            onImporterFusion={importerFusion}
-            onRemplacerTout={(liste) => {
-              depot.remplacerTout(liste);
-              rafraichir();
+        {view === "settings" && (
+          <Settings
+            recipes={recipes}
+            onImportMerge={importMerge}
+            onReplaceAll={(list) => {
+              depot.replaceAll(list);
+              refresh();
             }}
-            configCloud={cfgCloud}
-            statutSynchro={synchro}
-            onEnregistrerConfigCloud={enregistrerConfigCloud}
-            onSynchroniser={tirerEtPousser}
+            cloudConfig={cloudConfig}
+            syncStatus={sync}
+            onSaveCloudConfig={saveCloudConfig}
+            onSync={pullAndPush}
           />
         )}
       </main>
 
       <footer className="pied">
         Glouton — carnet de recettes personnel.{" "}
-        {cloudActif
+        {cloudActive
           ? "Synchronisé avec ton serveur Cloudflare, avec une copie locale dans ce navigateur."
           : "Données enregistrées dans ce navigateur."}{" "}
         · <a href="#/journal">Journal</a> · <a href="#/stats">Statistiques</a>
