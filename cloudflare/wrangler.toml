@@ -46,6 +46,11 @@ routes = [
 # Chemin relatif au fichier de config : le build Vite (PWA) est à la racine du dépôt.
 directory = "../dist"
 binding = "ASSETS"
+# Indispensable pour le verrou « credentials » : par défaut les assets sont servis
+# AVANT le Worker (qui ne voit alors jamais la requête) — la page de connexion
+# serait contournée. Avec run_worker_first, toute requête passe par worker.ts,
+# qui contrôle la session puis appelle env.ASSETS.fetch.
+run_worker_first = true
 
 [[d1_databases]]
 binding = "DB"
