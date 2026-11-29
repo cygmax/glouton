@@ -21,4 +21,9 @@ export function logout(): void {
   keycloak.logout({ redirectUri: location.origin });
 }
 
+/** Access token Keycloak courant (undefined si pas authentifié ou contexte local). */
+export function accessToken(): string | undefined {
+  return keycloak.authenticated === true ? keycloak.token ?? undefined : undefined;
+}
+
 export default keycloak;

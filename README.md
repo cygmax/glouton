@@ -92,11 +92,14 @@ racine du domaine et l'app afficherait une page blanche sur
 En plus de Pages, le workflow `.github/workflows/deploy-cloudflare.yml` déploie
 le **Worker** `cloudflare/worker.ts` : il sert le build `dist/` en statique et
 expose une API `/api/recipes` adossée à une base **D1** (binding `DB`, table
-`backup`, schéma dans `cloudflare/migrations/0001_schema.sql`). Le worker répond sur
-**`https://glouton.cygma.store`** (custom domain déclaré dans `wrangler.toml`).
-L'authentification des utilisateurs est gérée par **Keycloak** côté client
-(`src/keycloak.ts`, initialisé dans `src/main.tsx` avec `login-required` en
-contexte hébergé ; l'app reste ouverte en local et en `file://`).
+`backup` — une ligne **par utilisateur** — schéma dans `cloudflare/migrations/0001_schema.sql`).
+Le worker répond sur **`https://glouton.cygma.store`** (custom domain déclaré dans `wrangler.toml`).
+L'authentification est gérée par **Keycloak**, sans secret côté front : le front
+(`src/keycloak.ts`, initialisé dans `src/main.tsx` avec `login-required` en contexte
+hébergé ; l'app reste ouverte en local et en `file://`) envoie son access token en
+`Authorization: Bearer …` ; le Worker vérifie la signature JWT (JWKS, `cloudflare/jwt.ts`)
+et isole la sauvegarde par `sub` (user_id en D1). Repli `x-glouton-code` (secret
+`ACCESS_CODE`) → bucket partagé `shared`, pour la synchro depuis `file://`.
 
 Mise en place :
 
@@ -106,7 +109,7 @@ Mise en place :
 1. `npx wrangler d1 create glouton` → copier le `database_id` dans `cloudflare/wrangler.toml`,
    puis `npx wrangler d1 migrations apply glouton --remote --config cloudflare/wrangler.toml`
    (le `--config` est requis hors du dossier `cloudflare/` ; le CI l'utilise aussi, idempotent).
-2. (optionnel) `npx wrangler secret put ACCESS_CODE` pour verrouiller l'API par en-tête `x-glouton-code`.
+2. (optionnel) `npx wrangler secret put ACCESS_CODE` pour le repli par en-tête `x-glouton-code` (bucket `shared`, ex. synchro depuis `file://`). L'auth principale est le Bearer JWT Keycloak vérifié par le Worker (`[vars]` `KEYCLOAK_ISSUER`/`KEYCLOAK_CLIENT_ID`).
 3. Secrets GitHub `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (Settings → Secrets and
    variables → Actions). Le token doit avoir **Workers Scripts: Edit** et **Workers D1: Edit**
    (le modèle « Edit Cloudflare Workers » convient ; Account ID : visible

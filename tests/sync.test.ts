@@ -83,6 +83,19 @@ describe("pousserVersCloud", () => {
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect((init.headers as Record<string, string>)["x-glouton-code"]).toBeUndefined();
   });
+
+  it("un token Keycloak est envoyé en Authorization: Bearer (auth par utilisateur)", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, total: 0 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await pushToCloud(cfg, [], [], "tok-jwt-123");
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(headers["authorization"]).toBe("Bearer tok-jwt-123");
+    expect(headers["x-glouton-code"]).toBe("code-secret"); // les deux peuvent coexister (repli)
+    await pullFromCloud(cfg, "tok-jwt-123");
+    const [, init2] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect((init2.headers as Record<string, string>)["authorization"]).toBe("Bearer tok-jwt-123");
+  });
 });
 
 describe("tirerDepuisCloud", () => {

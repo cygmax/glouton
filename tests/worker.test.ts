@@ -1,11 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import worker, { type Env, type D1Statement } from "../cloudflare/worker.ts";
+import { clearJwksCache } from "../cloudflare/jwt.ts";
 import { exportJSON } from "../src/storage.ts";
 import { recipeTest } from "./testutils.ts";
 
-/** D1 en mémoire : une table `backup` à une ligne. */
+/** D1 en mémoire : table `backup` indexée par user_id (une ligne par utilisateur). */
 function inMemoryDb() {
-  let ligne: { json: string; updated_at: string } | null = null;
+  const rows = new Map<string, { json: string; updated_at: string }>();
   function statement(sql: string, args: unknown[]): D1Statement {
     return {
       bind(...a: unknown[]) {
@@ -13,14 +14,15 @@ function inMemoryDb() {
       },
       async first<T = unknown>(): Promise<T | null> {
         if (sql.startsWith("SELECT json FROM backup")) {
-          return (ligne ? { json: ligne.json } : null) as T;
+          const row = rows.get(String(args[0]));
+          return (row ? { json: row.json } : null) as T;
         }
         return null;
       },
       async run(): Promise<unknown> {
         if (sql.startsWith("CREATE TABLE")) return { success: true };
         if (sql.startsWith("INSERT INTO backup")) {
-          ligne = { json: String(args[0]), updated_at: String(args[1]) };
+          rows.set(String(args[0]), { json: String(args[1]), updated_at: String(args[2]) });
           return { success: true };
         }
         throw new Error(`SQL inattendu dans le mock : ${sql}`);
@@ -31,7 +33,7 @@ function inMemoryDb() {
     prepare(sql: string) {
       return statement(sql, []);
     },
-    _row: () => ligne,
+    _rows: () => rows,
   };
 }
 
@@ -217,10 +219,12 @@ describe("Worker — API", () => {
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
   });
 
-  it("sans ACCESS_CODE posé, l'API est ouverte", async () => {
+  it("sans ACCESS_CODE ni Bearer valide → 401 (l'API n'est plus ouverte)", async () => {
     const e = env({ ACCESS_CODE: undefined });
-    const res = await query("/api/recipes", {}, e);
-    expect(res.status).toBe(200);
+    expect((await query("/api/recipes", {}, e)).status).toBe(401);
+    expect(
+      (await query("/api/recipes", { headers: { authorization: "Bearer jeton-invalide" } }, e)).status,
+    ).toBe(401);
   });
 
   it("une exception interne → 500 JSON avec le message (lisible côté client)", async () => {
@@ -250,3 +254,126 @@ describe("Worker — assets", () => {
   });
 });
 
+
+/** --- Auth JWT Keycloak : sauvegarde isolée par utilisateur (sub) --- */
+
+const ISSUER = "https://auth.test/realms/t";
+let privateKey: CryptoKey;
+let publicJwk: JsonWebKey & { kid: string };
+
+function b64url(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function signToken(claims: Record<string, unknown>, kid = "k1", key?: CryptoKey): Promise<string> {
+  const header = b64url(new TextEncoder().encode(JSON.stringify({ alg: "RS256", typ: "JWT", kid })));
+  const payload = b64url(new TextEncoder().encode(JSON.stringify(claims)));
+  const sig = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    key ?? privateKey,
+    new TextEncoder().encode(`${header}.${payload}`),
+  );
+  return `${header}.${payload}.${b64url(new Uint8Array(sig))}`;
+}
+
+function claims(sub: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    iss: ISSUER,
+    aud: "glouton",
+    sub,
+    exp: Math.floor(Date.now() / 1000) + 3600,
+    ...extra,
+  };
+}
+
+describe("Worker — auth JWT Keycloak (backup par utilisateur)", () => {
+  beforeEach(async () => {
+    clearJwksCache();
+    const pair = await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true,
+      ["sign", "verify"],
+    );
+    privateKey = pair.privateKey;
+    const pub = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as JsonWebKey;
+    publicJwk = { ...pub, kid: "k1", alg: "RS256", use: "sig" } as JsonWebKey & { kid: string };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ keys: [publicJwk] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    clearJwksCache();
+  });
+
+  function jwtEnv(): Env {
+    return env({ KEYCLOAK_ISSUER: ISSUER, KEYCLOAK_CLIENT_ID: "glouton" });
+  }
+
+  it("Bearer valide → 200 ; chaque sub a sa propre sauvegarde (isolation A/B)", async () => {
+    const e = jwtEnv();
+    const tokenA = `Bearer ${await signToken(claims("user-a"))}`;
+    const tokenB = `Bearer ${await signToken(claims("user-b"))}`;
+    const put = await query(
+      "/api/recipes",
+      {
+        method: "PUT",
+        headers: { authorization: tokenA, "content-type": "application/json" },
+        body: exportJSON([recipeTest("rA")]),
+      },
+      e,
+    );
+    expect(put.status).toBe(200);
+    const a = (await (await query("/api/recipes", { headers: { authorization: tokenA } }, e)).json()) as {
+      recipes: { id: string }[];
+    };
+    expect(a.recipes.map((r) => r.id)).toEqual(["rA"]);
+    const b = await (await query("/api/recipes", { headers: { authorization: tokenB } }, e)).json();
+    expect(b).toEqual({ version: 3, recipes: [] });
+  });
+
+  it("Bearer falsifié / expiré / mauvais iss / mauvais aud → 401", async () => {
+    const e = jwtEnv();
+    const autrePair = await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true,
+      ["sign", "verify"],
+    );
+    const cas: [string, Promise<string>][] = [
+      ["mauvaise signature", signToken(claims("u"), "k1", autrePair.privateKey)],
+      ["expiré", signToken(claims("u", { exp: Math.floor(Date.now() / 1000) - 10 }))],
+      ["mauvais iss", signToken(claims("u", { iss: "https://evil.test/realms/x" }))],
+      ["mauvais aud", signToken(claims("u", { aud: "autre-client" }))],
+    ];
+    for (const [nom, token] of cas) {
+      const res = await query("/api/recipes", { headers: { authorization: `Bearer ${await token}` } }, e);
+      expect(res.status, nom).toBe(401);
+    }
+  });
+
+  it("le code d'accès (ACCESS_CODE) écrit dans le bucket 'shared', séparé des utilisateurs Keycloak", async () => {
+    const e = jwtEnv(); // ACCESS_CODE = "code-secret" (posé par env())
+    const put = await query(
+      "/api/recipes",
+      { method: "PUT", headers: { ...CODE, "content-type": "application/json" }, body: exportJSON([recipeTest("rShared")]) },
+      e,
+    );
+    expect(put.status).toBe(200);
+    const shared = (await (await query("/api/recipes", { headers: CODE }, e)).json()) as {
+      recipes: { id: string }[];
+    };
+    expect(shared.recipes.map((r) => r.id)).toEqual(["rShared"]);
+    const tokenA = `Bearer ${await signToken(claims("user-a"))}`;
+    const a = await (await query("/api/recipes", { headers: { authorization: tokenA } }, e)).json();
+    expect(a).toEqual({ version: 3, recipes: [] });
+  });
+});

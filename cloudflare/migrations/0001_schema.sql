@@ -1,5 +1,8 @@
 -- Glouton : schéma D1 en anglais.
---   backup : une seule ligne, la sauvegarde JSON complète du carnet (enveloppe v3).
+--   backup : UNE LIGNE PAR UTILISATEUR — user_id = claim `sub` du JWT Keycloak
+--            (une sauvegarde par compte Keycloak, isolée des autres).
+--            Le bucket 'shared' reçoit l'ancienne sauvegarde unique (utilisée
+--            via le code d'accès x-glouton-code, ex. synchro depuis file://).
 -- Les anciennes tables françaises (sauvegarde, comptes) et l'ancienne table
 -- `accounts` du verrou interne (remplacé par Keycloak côté client) sont
 -- copiées si nécessaire puis supprimées : la migration est sûre sur une base
@@ -11,11 +14,11 @@ CREATE TABLE IF NOT EXISTS sauvegarde (
   modifie_le TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS backup (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
+  user_id TEXT PRIMARY KEY,
   json TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
-INSERT OR IGNORE INTO backup (id, json, updated_at) SELECT id, json, modifie_le FROM sauvegarde;
+INSERT OR IGNORE INTO backup (user_id, json, updated_at) SELECT 'shared', json, modifie_le FROM sauvegarde;
 DROP TABLE IF EXISTS sauvegarde;
 DROP TABLE IF EXISTS comptes;
 DROP TABLE IF EXISTS accounts;

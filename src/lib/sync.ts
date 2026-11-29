@@ -140,9 +140,12 @@ function baseUrl(cfg: CloudConfig): string {
   return cfg.url.trim().replace(/\/+$/, "");
 }
 
-function requestHeaders(cfg: CloudConfig): Record<string, string> {
+function requestHeaders(cfg: CloudConfig, token?: string): Record<string, string> {
   return {
     "content-type": "application/json; charset=utf-8",
+    // Auth principale : access token Keycloak (vérifié côté Worker, identifie l'utilisateur).
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+    // Repli : code d'accès partagé (version file:// sans session Keycloak).
     ...(cfg.code !== "" ? { "x-glouton-code": cfg.code } : {}),
   };
 }
@@ -162,10 +165,11 @@ export async function pushToCloud(
   cfg: CloudConfig,
   recipes: Recipe[],
   tombstones: Tombstone[] = [],
+  token?: string,
 ): Promise<number> {
   const res = await fetch(`${baseUrl(cfg)}/api/recipes`, {
     method: "PUT",
-    headers: requestHeaders(cfg),
+    headers: requestHeaders(cfg, token),
     body: JSON.stringify({ version: 3, deleted: tombstones, recipes }),
   });
   if (!res.ok) throw new Error(await readError(res));
@@ -180,8 +184,8 @@ export type RemoteBackup = {
 };
 
 /** Tire le carnet + les tombstones depuis le Worker (GET /api/recipes), validés comme un import. */
-export async function pullFromCloud(cfg: CloudConfig): Promise<RemoteBackup> {
-  const res = await fetch(`${baseUrl(cfg)}/api/recipes`, { headers: requestHeaders(cfg) });
+export async function pullFromCloud(cfg: CloudConfig, token?: string): Promise<RemoteBackup> {
+  const res = await fetch(`${baseUrl(cfg)}/api/recipes`, { headers: requestHeaders(cfg, token) });
   if (!res.ok) throw new Error(await readError(res));
   const text = await res.text();
   let data: unknown;

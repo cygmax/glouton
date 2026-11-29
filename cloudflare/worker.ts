@@ -5,23 +5,27 @@
  *  1. Servir le site (build Vite dans ../dist, binding ASSETS) — remplace
  *     l'hébergement GitHub Pages.
  *  2. Une petite API JSON adossée à D1 (binding DB, table `backup`) pour
- *     synchroniser le carnet :
+ *     synchroniser le carnet, UNE LIGNE PAR UTILISATEUR :
  *       GET  /api/health     → { ok: true, service: "glouton", version: 5 } (sonde, publique)
- *       GET  /api/recipes    → la backup du carnet (enveloppe v3)
- *       PUT  /api/recipes    → remplace la backup (corps validé comme un import)
+ *       GET  /api/recipes    → la backup du carnet de l'utilisateur (enveloppe v3)
+ *       PUT  /api/recipes    → remplace la backup de l'utilisateur (corps validé comme un import)
  *
- * Authentification : les comptes utilisateurs (login + mot de passe) sont
- * gérés par **Keycloak côté client** (src/keycloak.ts, init dans main.tsx) —
- * le Worker ne sert plus de page de connexion. Si le secret ACCESS_CODE est
- * posé (wrangler secret put ACCESS_CODE), toutes les routes /api/* (sauf
- * /api/health) exigent l'en-tête `x-glouton-code` — utile pour la synchro
- * depuis la version « fichier unique » (file://), qui n'a pas de token Keycloak.
+ * Authentification (le front n'a AUCUN secret) :
+ *  - `Authorization: Bearer <access token Keycloak>` (JWT RS256) : vérifié ici
+ *    via la clé publique du realm (JWKS, cloudflare/jwt.ts), claims iss/aud/exp
+ *    contrôlés. Le `sub` du token devient le `user_id` de la ligne D1 : chaque
+ *    utilisateur Keycloak a sa propre sauvegarde, isolée des autres.
+ *  - Repli `x-glouton-code` (secret ACCESS_CODE) pour la version « fichier
+ *    unique » (file://), qui ne peut pas obtenir de token Keycloak : ces
+ *    écritures tombent dans le bucket partagé `shared`.
+ *  - Sans rien de tout ça → 401. /api/health reste public (sonde).
  *
  * L'app reste « local-first » : le cloud n'est qu'une backup/synchro
  * optionnelle, jamais une dépendance.
  */
 import { importJSON } from "../src/storage.ts";
 import type { Recipe } from "../src/types.ts";
+import { verifyAccessToken } from "./jwt.ts";
 
 /** Statement D1 : `bind()` renvoie un nouveau statement, `first`/`run` l'exécutent. */
 export type D1Statement = {
@@ -32,12 +36,20 @@ export type D1Statement = {
 
 /** Bindings du Worker (définis dans wrangler.toml). Types minimaux, sans @cloudflare/workers-types. */
 export type Env = {
-  /** Base D1 (SQLite managé). On ne garde qu'une ligne : la backup JSON du carnet. */
+  /** Base D1 (SQLite managé). Une ligne PAR UTILISATEUR (user_id) : la backup JSON de son carnet. */
   DB: { prepare(sql: string): D1Statement };
   ASSETS?: { fetch(request: Request): Promise<Response> };
-  /** Secret optionnel : code d'accès exigé sur /api/* via l'en-tête x-glouton-code. */
+  /** Secret optionnel : code d'accès (en-tête x-glouton-code) → bucket partagé `shared` (file://). */
   ACCESS_CODE?: string;
+  /** Keycloak : issuer (claim iss) et clientId (claim aud) attendus dans le JWT. Défauts = vars de wrangler.toml. */
+  KEYCLOAK_ISSUER?: string;
+  KEYCLOAK_CLIENT_ID?: string;
 };
+
+const DEFAULT_KEYCLOAK_ISSUER = "https://auth.konf.sh/realms/cygma";
+const DEFAULT_KEYCLOAK_CLIENT_ID = "glouton";
+/** Bucket D1 des écritures faites avec le code d'accès (pas de token Keycloak, ex. file://). */
+const SHARED_USER = "shared";
 
 const MAX_BODY_SIZE = 5_000_000; // 5 Mo, comme l'import de fichier
 const ACCESS_HEADER = "x-glouton-code";
@@ -70,24 +82,24 @@ function validateTombstones(v: unknown): Tombstone[] {
 /** Sécurité : le schéma existe même si les migrations D1 n'ont pas été appliquées. */
 async function ensureSchema(env: Env): Promise<void> {
   await env.DB.prepare(
-    "CREATE TABLE IF NOT EXISTS backup (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, updated_at TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS backup (user_id TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at TEXT NOT NULL)",
   ).run();
 }
 
-async function readBackup(env: Env): Promise<string | null> {
+async function readBackup(env: Env, userId: string): Promise<string | null> {
   await ensureSchema(env);
-  const ligne = await env.DB.prepare("SELECT json FROM backup WHERE id = 1").first<{
+  const ligne = await env.DB.prepare("SELECT json FROM backup WHERE user_id = ?").bind(userId).first<{
     json: string;
   }>();
   return ligne?.json ?? null;
 }
 
-async function writeBackup(env: Env, json: string, updatedAt: string): Promise<void> {
+async function writeBackup(env: Env, userId: string, json: string, updatedAt: string): Promise<void> {
   await ensureSchema(env);
   await env.DB.prepare(
-    "INSERT INTO backup (id, json, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
+    "INSERT INTO backup (user_id, json, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
   )
-    .bind(json, updatedAt)
+    .bind(userId, json, updatedAt)
     .run();
 }
 
@@ -97,7 +109,7 @@ function cors(): Record<string, string> {
   return {
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "GET, PUT, OPTIONS",
-    "access-control-allow-headers": "content-type, x-glouton-code",
+    "access-control-allow-headers": "content-type, authorization, x-glouton-code",
   };
 }
 
@@ -113,12 +125,23 @@ function json(data: unknown, statut = 200): Response {
 }
 
 /**
- * Autorise l'API : en-tête x-glouton-code valide si ACCESS_CODE est posé.
- * Sans ACCESS_CODE, l'API reste ouverte (historique).
+ * Authentifie la requête et renvoie le user_id D1 :
+ *  - Bearer JWT Keycloak valide → claim `sub` (utilisateur Keycloak) ;
+ *  - sinon en-tête x-glouton-code valide (ACCESS_CODE posé) → bucket `shared` ;
+ *  - sinon null (401).
  */
-function isAuthorized(request: Request, env: Env): boolean {
-  if (!env.ACCESS_CODE) return true;
-  return request.headers.get(ACCESS_HEADER) === env.ACCESS_CODE;
+async function authenticate(request: Request, env: Env): Promise<string | null> {
+  const auth = request.headers.get("authorization");
+  if (auth && auth.startsWith("Bearer ")) {
+    const claims = await verifyAccessToken(auth.slice("Bearer ".length).trim(), {
+      issuer: env.KEYCLOAK_ISSUER ?? DEFAULT_KEYCLOAK_ISSUER,
+      clientId: env.KEYCLOAK_CLIENT_ID ?? DEFAULT_KEYCLOAK_CLIENT_ID,
+    });
+    if (claims && typeof claims.sub === "string" && claims.sub !== "") return claims.sub;
+    return null;
+  }
+  if (env.ACCESS_CODE && request.headers.get(ACCESS_HEADER) === env.ACCESS_CODE) return SHARED_USER;
+  return null;
 }
 
 async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
@@ -131,12 +154,16 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     return json({ ok: true, service: "glouton", version: 5 });
   }
 
-  if (!isAuthorized(request, env)) {
-    return json({ error: "Authentification requise : code d'accès invalide." }, 401);
+  const userId = await authenticate(request, env);
+  if (userId === null) {
+    return json(
+      { error: "Authentification requise : jeton Keycloak invalide ou code d'accès invalide." },
+      401,
+    );
   }
 
   if (url.pathname === "/api/recipes" && request.method === "GET") {
-    const raw = await readBackup(env);
+    const raw = await readBackup(env, userId);
     if (raw === null) return json({ version: 3, recipes: [] });
     try {
       const stored = JSON.parse(raw) as Record<string, unknown>;
@@ -193,7 +220,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     const deletedIds = new Set(tombstones.map((s) => s.id));
     recipes = recipes.filter((r) => !deletedIds.has(r.id));
     const now = new Date().toISOString();
-    await writeBackup(env, JSON.stringify({ version: 3, updated_at: now, recipes, deleted: tombstones }), now);
+    await writeBackup(env, userId, JSON.stringify({ version: 3, updated_at: now, recipes, deleted: tombstones }), now);
     return json({ ok: true, total: recipes.length, deleted: tombstones.length });
   }
 

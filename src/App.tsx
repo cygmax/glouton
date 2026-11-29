@@ -13,6 +13,7 @@ import { Journal } from "./components/Journal.tsx";
 import { Stats } from "./components/Stats.tsx";
 import { Settings } from "./components/Settings.tsx";
 import { toLocalISO } from "./lib/dates.ts";
+import { accessToken } from "./keycloak.ts";
 import { mergeRecipes, mergeWithRemote, type MergeReport } from "./lib/merge.ts";
 import {
   addTombstone,
@@ -125,7 +126,7 @@ export function App() {
     if (!cloudConfig?.active) return;
     setSync({ status: "syncing" });
     try {
-      await pushToCloud(cloudConfig, depot.list(), readTombstones());
+      await pushToCloud(cloudConfig, depot.list(), readTombstones(), accessToken());
       setSync({ status: "ok", when: new Date().toISOString() });
     } catch (e) {
       setSync({ status: "error", message: e instanceof Error ? e.message : String(e) });
@@ -142,14 +143,14 @@ export function App() {
     if (!cloudConfig?.active) return "Synchronisation désactivée.";
     setSync({ status: "syncing" });
     try {
-      const remote = await pullFromCloud(cloudConfig);
+      const remote = await pullFromCloud(cloudConfig, accessToken());
       const merged = mergeWithRemote(depot.list(), remote.recipes, remote.tombstones, readTombstones());
       writeTombstones(merged.tombstones);
       if (merged.deletedLocal > 0 || merged.added > 0 || merged.updated > 0) {
         depot.replaceAll(merged.result);
         setRecipes(depot.list());
       }
-      await pushToCloud(cloudConfig, depot.list(), merged.tombstones);
+      await pushToCloud(cloudConfig, depot.list(), merged.tombstones, accessToken());
       setSync({ status: "ok", when: new Date().toISOString() });
       return `Synchro OK : ${merged.added} ajoutée(s), ${merged.updated} mise(s) à jour, ${merged.deletedLocal} supprimée(s) depuis le serveur — ${merged.result.length} recette(s) au total.`;
     } catch (e) {

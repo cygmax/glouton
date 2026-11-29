@@ -9,11 +9,11 @@
 #      npx wrangler d1 migrations apply glouton --remote --config cloudflare/wrangler.toml
 #      (le worker fait aussi CREATE TABLE IF NOT EXISTS en sécurité).
 #   3. (optionnel) Poser le code d'accès de l'API :  npx wrangler secret put ACCESS_CODE
-#      (renommé depuis ACCES_CODE : poser ACCESS_CODE avec la même valeur, puis
-#      supprimer l'ancien secret) → les routes /api/* (sauf /api/health) exigent
-#      alors l'en-tête x-glouton-code (synchro depuis la version file://).
-#      Les comptes utilisateurs (login + mot de passe) sont gérés par Keycloak
-#      côté client (src/keycloak.ts, initialisé dans src/main.tsx), pas par le Worker.
+#      → les requêtes avec l'en-tête x-glouton-code (synchro depuis la version
+#      file://, sans token Keycloak) écrivent dans le bucket partagé 'shared'.
+#   Authentification principale : Bearer JWT Keycloak (voir [vars] ci-dessous) —
+#   le Worker vérifie la signature (JWKS) et isole la sauvegarde par utilisateur
+#   (claim sub = user_id dans la table D1 backup). Le front n'a aucun secret.
 #   4. Déployer :  npm run build:pwa  puis  npx wrangler deploy --config cloudflare/wrangler.toml
 #      En CI : .github/workflows/deploy-cloudflare.yml
 #      (secrets GitHub requis : CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID).
@@ -38,6 +38,12 @@ routes = [
 ]
 # Une fois le domaine perso confirmé, désactiver l'URL workers.dev :
 # workers_dev = false
+
+[vars]
+# Keycloak : le Worker vérifie les access tokens (JWT RS256) envoyés en
+# `Authorization: Bearer …` sur /api/* — issuer (claim iss) et clientId (claim aud).
+KEYCLOAK_ISSUER = "https://auth.konf.sh/realms/cygma"
+KEYCLOAK_CLIENT_ID = "glouton"
 
 [assets]
 # Chemin relatif au fichier de config : le build Vite (PWA) est à la racine du dépôt.
