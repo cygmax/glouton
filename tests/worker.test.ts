@@ -1,11 +1,13 @@
 import { describe, it, expect } from "vitest";
 import worker, { type Env, type StatementD1 } from "../cloudflare/worker.ts";
+import { hacherMotDePasse, signerSession } from "../cloudflare/acces.ts";
 import { exporterJSON } from "../src/storage.ts";
 import { recetteTest } from "./testutils.ts";
 
-/** D1 en mémoire : une table `sauvegarde` à une ligne, pilotée par le SQL du worker. */
+/** D1 en mémoire : une table `sauvegarde` à une ligne + une table `acces` (hash du mot de passe). */
 function dbMemoire() {
   let ligne: { json: string; modifie_le: string } | null = null;
+  let hashAcces: string | null = null;
   function statement(sql: string, args: unknown[]): StatementD1 {
     return {
       bind(...a: unknown[]) {
@@ -14,6 +16,9 @@ function dbMemoire() {
       async first<T = unknown>(): Promise<T | null> {
         if (sql.startsWith("SELECT json FROM sauvegarde")) {
           return (ligne ? { json: ligne.json } : null) as T;
+        }
+        if (sql.startsWith("SELECT hash FROM acces")) {
+          return (hashAcces ? { hash: hashAcces } : null) as T;
         }
         return null;
       },
@@ -32,6 +37,9 @@ function dbMemoire() {
       return statement(sql, []);
     },
     _ligne: () => ligne,
+    _definirHash: (h: string | null) => {
+      hashAcces = h;
+    },
   };
 }
 
@@ -182,5 +190,121 @@ describe("Worker — assets", () => {
   it("sans binding ASSETS → 503 explicite", async () => {
     const res = await requete("/", {}, env({ ASSETS: undefined }));
     expect(res.status).toBe(503);
+  });
+});
+
+describe("Worker — verrou par mot de passe (session signée)", () => {
+  const MDP = "mot-de-passe-de-test";
+
+  /** Env avec un hash de mot de passe posé en D1 (verrou actif). Clé de session = ACCES_CODE. */
+  async function envVerrouille(extra: Partial<Env> = {}): Promise<Env> {
+    const db = dbMemoire();
+    db._definirHash(await hacherMotDePasse(MDP));
+    return {
+      DB: db,
+      ACCES_CODE: "code-secret",
+      ASSETS: {
+        fetch: async () => new Response("<html>site</html>", { headers: { "content-type": "text/html" } }),
+      },
+      ...extra,
+    };
+  }
+
+  function cookieDe(res: Response): string {
+    const sc = res.headers.get("set-cookie");
+    expect(sc).toBeTruthy();
+    return sc!.split(";")[0];
+  }
+
+  function connexion(mdp: string, e: Env): Promise<Response> {
+    return requete(
+      "/api/connexion",
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mot_de_passe: mdp }) },
+      e,
+    );
+  }
+
+  it("sans mot de passe posé en D1, le site reste ouvert (rétrocompatible)", async () => {
+    expect((await requete("/")).status).toBe(200);
+    expect((await requete("/api/recettes", { headers: CODE })).status).toBe(200);
+  });
+
+  it("verrou actif : GET / sans cookie → 401 + page de connexion HTML", async () => {
+    const e = await envVerrouille();
+    const res = await requete("/", {}, e);
+    expect(res.status).toBe(401);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    const html = await res.text();
+    expect(html).toContain("Mot de passe");
+    expect(html).toContain("/api/connexion");
+  });
+
+  it("/api/sante reste public et annonce le verrou ; OPTIONS reste ouvert", async () => {
+    const e = await envVerrouille();
+    const res = await requete("/api/sante", {}, e);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, service: "glouton", verrou: true });
+    expect((await requete("/api/recettes", { method: "OPTIONS" }, e)).status).toBe(204);
+  });
+
+  it("POST /api/connexion : mauvais mot de passe → 401 ; bon → 200 + cookie signé", async () => {
+    const e = await envVerrouille();
+    expect((await connexion("faux", e)).status).toBe(401);
+    const bon = await connexion(MDP, e);
+    expect(bon.status).toBe(200);
+    expect(cookieDe(bon)).toMatch(/^glouton_session=\d+\.[0-9a-f]{64}$/);
+    expect(bon.headers.get("set-cookie")).toContain("HttpOnly");
+  });
+
+  it("le cookie de session ouvre le site et l'API sans x-glouton-code", async () => {
+    const e = await envVerrouille();
+    const cookie = cookieDe(await connexion(MDP, e));
+    expect((await requete("/", { headers: { cookie } }, e)).status).toBe(200);
+    expect((await requete("/api/recettes", { headers: { cookie } }, e)).status).toBe(200);
+  });
+
+  it("verrou actif : /api/recettes sans code ni cookie → 401, avec le code → 200", async () => {
+    const e = await envVerrouille();
+    expect((await requete("/api/recettes", {}, e)).status).toBe(401);
+    expect((await requete("/api/recettes", { headers: CODE }, e)).status).toBe(200);
+  });
+
+  it("cookie falsifié ou expiré → 401 sur le site", async () => {
+    const e = await envVerrouille();
+    const falsifie = `glouton_session=99999999999.${"0".repeat(64)}`;
+    expect((await requete("/", { headers: { cookie: falsifie } }, e)).status).toBe(401);
+    const expire = await signerSession("code-secret", Math.floor(Date.now() / 1000) - 10);
+    expect((await requete("/", { headers: { cookie: `glouton_session=${expire}` } }, e)).status).toBe(401);
+  });
+
+  it("cookie signé avec une autre clé → 401", async () => {
+    const e = await envVerrouille();
+    const autre = await signerSession("une-autre-cle", Math.floor(Date.now() / 1000) + 3600);
+    expect((await requete("/", { headers: { cookie: `glouton_session=${autre}` } }, e)).status).toBe(401);
+  });
+
+  it("sans hash en D1, POST /api/connexion → 503 explicite", async () => {
+    const res = await connexion("x", env());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ erreur: expect.stringContaining("definir-mot-de-passe") });
+  });
+
+  it("POST /api/connexion sans mot_de_passe → 400 ; JSON invalide → 400", async () => {
+    const e = await envVerrouille();
+    const sansChamp = await requete(
+      "/api/connexion",
+      { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
+      e,
+    );
+    expect(sansChamp.status).toBe(400);
+    const invalide = await requete("/api/connexion", { method: "POST", body: "pas json" }, e);
+    expect(invalide.status).toBe(400);
+  });
+
+  it("POST /api/deconnexion → cookie expiré (Max-Age=0)", async () => {
+    const res = await requete("/api/deconnexion", { method: "POST" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("set-cookie")).toContain("glouton_session=");
+    expect(res.headers.get("set-cookie")).toContain("Max-Age=0");
   });
 });

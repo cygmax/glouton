@@ -19,5 +19,6 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "tests", "cloudflare", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "tests", "cloudflare", "vite.config.ts", "vitest.config.ts"],
+  "exclude": ["cloudflare/definir-mot-de-passe.ts"]
 }

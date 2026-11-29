@@ -9,7 +9,15 @@
 #      (en local, `wrangler dev` applique migrations/ automatiquement ; le worker
 #      fait aussi CREATE TABLE IF NOT EXISTS en sécurité).
 #   3. (optionnel) Poser le code d'accès de l'API :  npx wrangler secret put ACCES_CODE
-#   4. Déployer :  npm run build:pwa  puis  npx wrangler deploy --config cloudflare/wrangler.toml
+#   4. (recommandé) Verrou « credentials » devant tout le site :
+#      a. deno run -A cloudflare/definir-mot-de-passe.ts  → pose le hash PBKDF2 du mot
+#         de passe dans la table D1 `acces` (migration 0002, appliquée par le CI) ;
+#         dès ce hash posé, le Worker sert une page de connexion et exige une session.
+#      b. npx wrangler secret put SESSION_SECRET  → clé HMAC de signature des cookies
+#         (32+ caractères aléatoires, ex. `openssl rand -hex 32`). Repli : ACCES_CODE.
+#      Routes publiques malgré le verrou : /api/sante et /api/connexion ; l'en-tête
+#      x-glouton-code reste accepté sur /api/* (synchro depuis file:// / Pages).
+#   5. Déployer :  npm run build:pwa  puis  npx wrangler deploy --config cloudflare/wrangler.toml
 #      En CI : .github/workflows/deploy-cloudflare.yml
 #      (secrets GitHub requis : CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID).
 #
