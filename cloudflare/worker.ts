@@ -52,11 +52,18 @@ export type Env = {
 const TAILLE_MAX = 5_000_000; // 5 Mo, comme l'import de fichier
 const EN_TETE_CODE = "x-glouton-code";
 const NOM_COOKIE_SESSION = "glouton_session";
-/** Repli si ni SESSION_SECRET ni ACCES_CODE : clé éphémère par isolate (sessions invalidées au redémarrage). */
-const CLE_EPHEMERE = crypto.randomUUID();
+/**
+ * Repli si ni SESSION_SECRET ni ACCES_CODE : clé éphémère par isolate (sessions
+ * invalidées au redémarrage). Générée à la première requête, PAS dans le scope
+ * global — Cloudflare y interdit crypto.randomUUID()/getRandomValues.
+ */
+let cleEphemera: string | null = null;
 
 function cleSession(env: Env): string {
-  return env.SESSION_SECRET ?? env.ACCES_CODE ?? CLE_EPHEMERE;
+  if (env.SESSION_SECRET) return env.SESSION_SECRET;
+  if (env.ACCES_CODE) return env.ACCES_CODE;
+  cleEphemera ??= crypto.randomUUID();
+  return cleEphemera;
 }
 
 /** Tombstone de suppression : permet de propager les suppressions entre appareils. */
