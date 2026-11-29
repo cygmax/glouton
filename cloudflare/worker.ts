@@ -142,6 +142,16 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       const stored = JSON.parse(raw) as Record<string, unknown>;
       // Normalise l'enveloppe en v3 (accepte les anciennes clés françaises v2 : recettes/supprimes/modifie_le).
       const envelope = Array.isArray(stored) ? { recipes: stored } : stored;
+      const tombstones = validateTombstones(envelope.deleted ?? envelope.supprimes);
+      const deletedIds = new Set(tombstones.map((s) => s.id));
+      // Une recette tombstonée ne doit jamais être renvoyée, même si elle traîne
+      // encore dans `recipes` (état transitoire d'avant la correction).
+      const allRecipes = envelope.recipes ?? envelope.recettes ?? [];
+      const recipes = Array.isArray(allRecipes)
+        ? allRecipes.filter(
+            (r) => typeof r === "object" && r !== null && !deletedIds.has((r as { id?: unknown }).id as string),
+          )
+        : [];
       return json({
         version: 3,
         updated_at:
@@ -150,8 +160,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
             : typeof envelope.modifie_le === "string"
               ? envelope.modifie_le
               : null,
-        recipes: envelope.recipes ?? envelope.recettes ?? [],
-        deleted: envelope.deleted ?? envelope.supprimes ?? [],
+        recipes,
+        deleted: tombstones,
       });
     } catch {
       return json({ error: "Sauvegarde illisible côté serveur." }, 500);
@@ -178,6 +188,10 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       return json({ error: e instanceof Error ? e.message : "JSON invalide." }, 400);
     }
     const tombstones = validateTombstones(envelope.deleted ?? envelope.supprimes);
+    // Nettoie : une recette tombstonée est retirée de `recipes` (les tombstones
+    // restent dans `deleted`, c'est eux qui propagent la suppression).
+    const deletedIds = new Set(tombstones.map((s) => s.id));
+    recipes = recipes.filter((r) => !deletedIds.has(r.id));
     const now = new Date().toISOString();
     await writeBackup(env, JSON.stringify({ version: 3, updated_at: now, recipes, deleted: tombstones }), now);
     return json({ ok: true, total: recipes.length, deleted: tombstones.length });

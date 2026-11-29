@@ -13,13 +13,12 @@ import { Journal } from "./components/Journal.tsx";
 import { Stats } from "./components/Stats.tsx";
 import { Settings } from "./components/Settings.tsx";
 import { toLocalISO } from "./lib/dates.ts";
-import { mergeRecipes, type MergeReport } from "./lib/merge.ts";
+import { mergeRecipes, mergeWithRemote, type MergeReport } from "./lib/merge.ts";
 import {
   addTombstone,
   detectWorkerOrigin,
   writeCloudConfig,
   writeTombstones,
-  mergeTombstones,
   readCloudConfig,
   readTombstones,
   pushToCloud,
@@ -134,8 +133,9 @@ export function App() {
   }
 
   /**
-   * Tire le carnet depuis le serveur, applique les suppressions (tombstones),
-   * fusionne le reste (ajout + mise à jour), puis repousse le résultat.
+   * Tire le carnet depuis le serveur, applique les suppressions (tombstones des
+   * deux côtés — une recette supprimée ne doit jamais être ressuscitée), fusionne
+   * le reste (ajout + mise à jour), puis repousse le résultat.
    * Renvoie un message pour l'UI.
    */
   async function pullAndPush(): Promise<string> {
@@ -143,20 +143,15 @@ export function App() {
     setSync({ status: "syncing" });
     try {
       const remote = await pullFromCloud(cloudConfig);
-      const deletedIds = new Set(remote.tombstones.map((s) => s.id));
-      const local = depot.list();
-      const survivors = local.filter((r) => !deletedIds.has(r.id));
-      const tombstones = mergeTombstones(readTombstones(), remote.tombstones);
-      const report = mergeRecipes(survivors, remote.recipes);
-      writeTombstones(tombstones);
-      if (survivors.length !== local.length || report.added > 0 || report.updated > 0) {
-        depot.replaceAll(report.result);
+      const merged = mergeWithRemote(depot.list(), remote.recipes, remote.tombstones, readTombstones());
+      writeTombstones(merged.tombstones);
+      if (merged.deletedLocal > 0 || merged.added > 0 || merged.updated > 0) {
+        depot.replaceAll(merged.result);
         setRecipes(depot.list());
       }
-      await pushToCloud(cloudConfig, depot.list(), tombstones);
+      await pushToCloud(cloudConfig, depot.list(), merged.tombstones);
       setSync({ status: "ok", when: new Date().toISOString() });
-      const deletedCount = local.length - survivors.length;
-      return `Synchro OK : ${report.added} ajoutée(s), ${report.updated} mise(s) à jour, ${deletedCount} supprimée(s) depuis le serveur — ${report.result.length} recette(s) au total.`;
+      return `Synchro OK : ${merged.added} ajoutée(s), ${merged.updated} mise(s) à jour, ${merged.deletedLocal} supprimée(s) depuis le serveur — ${merged.result.length} recette(s) au total.`;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       setSync({ status: "error", message });

@@ -1,5 +1,6 @@
 import type { Recipe } from "../types.ts";
 import { normalize } from "./search.ts";
+import { mergeTombstones, type Tombstone } from "./sync.ts";
 
 export type MergeReport = {
   /** carnet résultant de la fusion */
@@ -48,4 +49,33 @@ export function mergeRecipes(current: Recipe[], imported: Recipe[]): MergeReport
   }
 
   return { result, added, updated, skipped };
+}
+
+export type RemoteMergeReport = MergeReport & {
+  /** Tombstones fusionnés (local + distant) : à persister des deux côtés. */
+  tombstones: Tombstone[];
+  /** Recettes retirées localement parce que supprimées (tombstone). */
+  deletedLocal: number;
+};
+
+/**
+ * Applique une sauvegarde distante au carnet local :
+ *  1. fusionne les tombstones (local + distant) ;
+ *  2. retire des DEUX côtés les recettes supprimées — une recette tombstonée ne
+ *     doit jamais être ressuscitée par la fusion, même si elle figure encore
+ *     dans `recipes[]` côté serveur ;
+ *  3. fusionne le reste (ajouts / mises à jour, dernier modifié gagne).
+ */
+export function mergeWithRemote(
+  local: Recipe[],
+  remoteRecipes: Recipe[],
+  remoteTombstones: Tombstone[],
+  localTombstones: Tombstone[],
+): RemoteMergeReport {
+  const tombstones = mergeTombstones(localTombstones, remoteTombstones);
+  const deletedIds = new Set(tombstones.map((s) => s.id));
+  const survivors = local.filter((r) => !deletedIds.has(r.id));
+  const remoteAlive = remoteRecipes.filter((r) => !deletedIds.has(r.id));
+  const report = mergeRecipes(survivors, remoteAlive);
+  return { ...report, tombstones, deletedLocal: local.length - survivors.length };
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { mergeRecipes } from "../src/lib/merge.ts";
+import { mergeRecipes, mergeWithRemote } from "../src/lib/merge.ts";
+import type { Tombstone } from "../src/lib/sync.ts";
 import { step } from "./testutils.ts";
 import type { Recipe } from "../src/types.ts";
 
@@ -76,5 +77,34 @@ describe("fusionnerRecettes", () => {
     const current = [r("a", "Soupe")];
     mergeRecipes(current, [r("b", "Tarte")]);
     expect(current).toHaveLength(1);
+  });
+});
+
+describe("mergeWithRemote (synchro cloud)", () => {
+  const ts = (id: string): Tombstone => ({ id, deleted_at: "2026-11-29T00:00:00.000Z" });
+
+  it("une recette tombstonée côté serveur n'est PAS ressuscitée, même si encore dans recipes[]", () => {
+    const m = mergeWithRemote([r("a", "Soupe")], [r("b", "Bœuf bourguignon")], [ts("b")], []);
+    expect(m.added).toBe(0);
+    expect(m.result.map((x) => x.id)).toEqual(["a"]);
+  });
+
+  it("une recette supprimée localement (tombstone local) est retirée même si le serveur l'a encore", () => {
+    const m = mergeWithRemote(
+      [r("a", "Soupe"), r("b", "Bœuf bourguignon")],
+      [r("b", "Bœuf bourguignon")],
+      [],
+      [ts("b")],
+    );
+    expect(m.deletedLocal).toBe(1);
+    expect(m.result.map((x) => x.id)).toEqual(["a"]);
+    expect(m.tombstones).toEqual([ts("b")]);
+  });
+
+  it("fusionne les tombstones des deux côtés et ajoute les nouveautés distantes", () => {
+    const m = mergeWithRemote([r("a", "Soupe")], [r("c", "Tarte")], [ts("z")], [ts("y")]);
+    expect(m.added).toBe(1);
+    expect(m.result.map((x) => x.id).sort()).toEqual(["a", "c"]);
+    expect(m.tombstones.map((t) => t.id).sort()).toEqual(["y", "z"]);
   });
 });

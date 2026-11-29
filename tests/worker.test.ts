@@ -168,6 +168,28 @@ describe("Worker — API", () => {
     expect(reread.deleted).toEqual([{ id: "r1", deleted_at: "2026-11-28T00:00:00.000Z" }]);
   });
 
+  it("PUT : une recette dont l'id est dans deleted est retirée du stockage (jamais ressuscitée au GET)", async () => {
+    const e = env();
+    const body = JSON.stringify({
+      version: 3,
+      recipes: [recipeTest("r1")],
+      deleted: [{ id: "r1", deleted_at: "2026-11-29T00:00:00.000Z" }],
+    });
+    const res = await query(
+      "/api/recipes",
+      { method: "PUT", headers: { ...CODE, "content-type": "application/json" }, body },
+      e,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, total: 0, deleted: 1 });
+    const reread = (await (await query("/api/recipes", { headers: CODE }, e)).json()) as {
+      recipes: unknown[];
+      deleted: unknown[];
+    };
+    expect(reread.recipes).toEqual([]);
+    expect(reread.deleted).toEqual([{ id: "r1", deleted_at: "2026-11-29T00:00:00.000Z" }]);
+  });
+
   it("PUT sans code → 401 ; JSON invalide → 400 ; trop volumineux → 413", async () => {
     expect(
       (await query("/api/recipes", { method: "PUT", body: "{}" })).status,
