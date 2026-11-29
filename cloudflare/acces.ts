@@ -10,8 +10,14 @@
  * et par les tests.
  */
 
-/** OWASP 2023 : 600 000 itérations pour PBKDF2-HMAC-SHA-256. */
-const ITERATIONS_PBKDF2 = 600_000;
+/**
+ * PBKDF2-HMAC-SHA-256 : 100 000 itérations. OWASP recommande 600 000, mais chaque
+ * itération consomme du temps CPU compté dans la limite du plan Workers (10 ms
+ * sur le plan gratuit) : 600 000 levait une exception « CPU time limit » → 500.
+ * Le nombre d'itérations est stocké DANS le hash, donc verifierMotDePasse accepte
+ * les anciens hash à 600 000 comme les nouveaux à 100 000.
+ */
+const ITERATIONS_PBKDF2 = 100_000;
 const TAILLE_SEL_OCTETS = 16;
 const TAILLE_HASH_OCTETS = 32;
 /** Durée de validité d'une session : 30 jours. */

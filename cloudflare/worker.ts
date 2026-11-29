@@ -355,22 +355,36 @@ async function gererApi(request: Request, env: Env, url: URL): Promise<Response>
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/")) return await gererApi(request, env, url);
-    // Verrou « credentials » : actif dès qu'un mot de passe est posé en D1.
-    if (await verrouActif(env) && !(await sessionValide(request, env))) {
-      if (request.method === "GET" || request.method === "HEAD") return pageConnexion();
-      return new Response("Authentification requise.", {
-        status: 401,
-        headers: { "content-type": "text/plain; charset=utf-8" },
-      });
+    try {
+      return await traiter(request, env);
+    } catch (e) {
+      // Jamais de 500 « nue » de workerd : le JSON est lisible par la page de
+      // connexion et console.error part dans `wrangler tail` / les logs CF.
+      console.error("Erreur interne Glouton :", e);
+      return json(
+        { erreur: `Erreur interne côté serveur : ${e instanceof Error ? e.message : String(e)}` },
+        500,
+      );
     }
-    // Le reste est servi depuis les assets (build Vite). L'app utilise le
-    // routage par hash (#/…), donc aucune route profonde côté serveur.
-    if (env.ASSETS) return await env.ASSETS.fetch(request);
-    return new Response("Glouton : assets absents — lancer `npm run build:pwa` avant le deploy.", {
-      status: 503,
-      headers: { "content-type": "text/plain; charset=utf-8" },
-    });
   },
 };
+
+async function traiter(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.pathname.startsWith("/api/")) return await gererApi(request, env, url);
+  // Verrou « compte » : actif dès qu'un compte est référencé en D1.
+  if (await verrouActif(env) && !(await sessionValide(request, env))) {
+    if (request.method === "GET" || request.method === "HEAD") return pageConnexion();
+    return new Response("Authentification requise.", {
+      status: 401,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
+  }
+  // Le reste est servi depuis les assets (build Vite). L'app utilise le
+  // routage par hash (#/…), donc aucune route profonde côté serveur.
+  if (env.ASSETS) return await env.ASSETS.fetch(request);
+  return new Response("Glouton : assets absents — lancer `npm run build:pwa` avant le deploy.", {
+    status: 503,
+    headers: { "content-type": "text/plain; charset=utf-8" },
+  });
+}

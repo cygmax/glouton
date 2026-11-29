@@ -183,6 +183,19 @@ describe("Worker — API", () => {
     const res = await requete("/api/recettes", {}, e);
     expect(res.status).toBe(200);
   });
+
+  it("une exception interne → 500 JSON avec le message (lisible par la page de connexion)", async () => {
+    const e = env({
+      DB: {
+        prepare: () => {
+          throw new Error("D1 en carafe");
+        },
+      },
+    });
+    const res = await requete("/api/sante", {}, e);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ erreur: expect.stringContaining("D1 en carafe") });
+  });
 });
 
 describe("Worker — assets", () => {
