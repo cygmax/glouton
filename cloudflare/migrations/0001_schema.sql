@@ -3,6 +3,12 @@
 --            (une sauvegarde par compte Keycloak, isolée des autres).
 --            Le bucket 'shared' reçoit l'ancienne sauvegarde unique (utilisée
 --            via le code d'accès x-glouton-code, ex. synchro depuis file://).
+--
+-- ⚠ NE JAMAIS modifier ce fichier une fois déployé : wrangler ne rejoue pas
+-- une migration déjà appliquée (table d1_migrations) — la modification serait
+-- silently ignorée en prod. Toujours ajouter une nouvelle migration
+-- (ex. 0002_backup_user_id.sql, qui répare les bases restées à l'ancien schéma
+-- « ligne unique id = 1 » créé par la version précédente de ce fichier).
 -- Les anciennes tables françaises (sauvegarde, comptes) et l'ancienne table
 -- `accounts` du verrou interne (remplacé par Keycloak côté client) sont
 -- copiées si nécessaire puis supprimées : la migration est sûre sur une base
