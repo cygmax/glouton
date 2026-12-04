@@ -104,7 +104,10 @@ export async function verifyAccessToken(
     const aud = claims.aud;
     const audOk =
       typeof aud === "string" ? aud === opts.clientId : Array.isArray(aud) && aud.includes(opts.clientId);
-    if (!audOk) return null;
+    // Keycloak met le client demandeur dans `azp` et souvent `aud: "account"`
+    // (pas le clientId) : le token est valide si le client est dans `aud` OU `azp`.
+    const azpOk = claims.azp === opts.clientId;
+    if (!audOk && !azpOk) return null;
     if (typeof claims.exp !== "number" || claims.exp <= now) return null;
     if (typeof claims.nbf === "number" && claims.nbf > now + 60) return null;
     return claims;

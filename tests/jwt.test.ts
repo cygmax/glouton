@@ -71,6 +71,41 @@ describe("verifyAccessToken (JWT Keycloak RS256)", () => {
     expect(got?.sub).toBe("user-1");
   });
 
+  it("cas Keycloak standard : aud = \"account\" + azp = client → accepté", async () => {
+    const token = await sign(claims({ aud: "account", azp: CLIENT }));
+    const got = await verifyAccessToken(token, {
+      issuer: ISSUER,
+      clientId: CLIENT,
+      fetchImpl: jwksFetch([publicJwk]),
+      now: () => 1_000_000_000_000,
+    });
+    expect(got?.sub).toBe("user-1");
+  });
+
+  it("aud = \"account\" mais azp = autre client → null (token émis pour un autre client)", async () => {
+    const token = await sign(claims({ aud: "account", azp: "autre-client" }));
+    expect(
+      await verifyAccessToken(token, {
+        issuer: ISSUER,
+        clientId: CLIENT,
+        fetchImpl: jwksFetch([publicJwk]),
+        now: () => 1_000_000_000_000,
+      }),
+    ).toBeNull();
+  });
+
+  it("ni aud ni azp ne contiennent le client → null", async () => {
+    const token = await sign(claims({ aud: "account" }));
+    expect(
+      await verifyAccessToken(token, {
+        issuer: ISSUER,
+        clientId: CLIENT,
+        fetchImpl: jwksFetch([publicJwk]),
+        now: () => 1_000_000_000_000,
+      }),
+    ).toBeNull();
+  });
+
   it("mauvaise signature → null", async () => {
     const autre = await crypto.subtle.generateKey(
       { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
