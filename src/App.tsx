@@ -5,6 +5,7 @@ import type { Store } from "./storage.ts";
 import { RecipeBook } from "./components/RecipeBook.tsx";
 import { RecipeDetail } from "./components/RecipeDetail.tsx";
 import { RecipeForm } from "./components/RecipeForm.tsx";
+import { ShareView } from "./components/ShareView.tsx";
 import { CookingMode } from "./components/CookingMode.tsx";
 import { ShoppingList } from "./components/ShoppingList.tsx";
 import { WhatTonight } from "./components/WhatTonight.tsx";
@@ -14,6 +15,7 @@ import { Stats } from "./components/Stats.tsx";
 import { Settings } from "./components/Settings.tsx";
 import { toLocalISO } from "./lib/dates.ts";
 import { accessToken } from "./keycloak.ts";
+import { isLocalContext } from "./lib/context.ts";
 import { mergeRecipes, mergeWithRemote, type MergeReport } from "./lib/merge.ts";
 import {
   addTombstone,
@@ -33,6 +35,7 @@ export type View =
   | "recipe"
   | "form"
   | "cooking"
+  | "share"
   | "shopping"
   | "tonight"
   | "planning"
@@ -44,7 +47,8 @@ type Route = { view: View; id: string | null };
 
 /**
  * Découpe le hash en route : `#/recipe/<id>`, `#/cooking/<id>`, `#/edit/<id>`,
- * `#/new`, `#/shopping`, `#/tonight`, `#/settings`. Vide ou inconnu → carnet.
+ * `#/new`, `#/s/<payload>` (QR partagé), `#/shopping`, `#/tonight`, `#/settings`.
+ * Vide ou inconnu → carnet. Le payload base64url ne contient pas de « / ».
  */
 function lireHash(): Route {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -52,6 +56,8 @@ function lireHash(): Route {
   switch (page) {
     case "recipe":
       return { view: "recipe", id: id ?? null };
+    case "s":
+      return { view: "share", id: id ?? null };
     case "new":
       return { view: "form", id: null };
     case "edit":
@@ -98,6 +104,8 @@ export function App() {
   const [recipes, setRecipes] = useState<Recipe[]>(() => depot.list());
   const [route, setRoute] = useState<Route>(() => lireHash());
   const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
+  /** Brouillon venant d'un QR partagé (`#/s/…`) : pré-remplit le formulaire « + ». */
+  const [shareDraft, setShareDraft] = useState<Recipe | null>(null);
   // Synchro Cloudflare (optionnelle) : local-first, le cloud n'est qu'une
   // sauvegarde/synchro — l'app marche sans.
   const [cloudConfig, setCloudConfig] = useState<CloudConfig | null>(() => readCloudConfig());
@@ -115,6 +123,8 @@ export function App() {
       const r = lireHash();
       setRoute(r);
       setEditingRecipe(r.view === "form" && r.id ? depot.get(r.id) ?? null : null);
+      // Hors du formulaire, un éventuel brouillon de partage est oublié.
+      if (r.view !== "form" && r.view !== "share") setShareDraft(null);
     }
     watchHash();
     window.addEventListener("hashchange", watchHash);
@@ -177,6 +187,10 @@ export function App() {
   // désactivée) est toujours respectée.
   useEffect(() => {
     if (readCloudConfig() !== null) return;
+    // En hébergé sans session Keycloak (visiteur arrivé par un QR partagé,
+    // route #/s/ publique) il n'y a pas de token : la synchro ne peut pas
+    // fonctionner, on ne l'active donc pas automatiquement.
+    if (!isLocalContext() && !accessToken()) return;
     let cancelled = false;
     void detectWorkerOrigin().then((cfg) => {
       if (cancelled || !cfg) return;
@@ -203,6 +217,7 @@ export function App() {
     } else {
       depot.create(recipe);
     }
+    setShareDraft(null);
     refresh();
     navigate(`#/recipe/${recipe.id}`);
   }
@@ -258,6 +273,10 @@ export function App() {
     if ((view === "recipe" || view === "cooking") && activeId && !activeRecipe) {
       location.hash = "#/";
     }
+    // Un lien de partage sans payload renvoie au carnet.
+    if (view === "share" && !activeId) {
+      location.hash = "#/";
+    }
   }, [view, activeId, activeRecipe]);
 
   // Titre d'onglet.
@@ -305,11 +324,24 @@ export function App() {
 
         {view === "form" && (
           <RecipeForm
-            initialRecipe={editingRecipe}
+            initialRecipe={editingRecipe ?? shareDraft}
             onSave={save}
             onCancel={() =>
               editingRecipe ? navigate(`#/recipe/${editingRecipe.id}`) : navigate("#/")
             }
+          />
+        )}
+
+        {view === "share" && activeId && (
+          <ShareView
+            payload={activeId}
+            onAdd={(r) => {
+              // « Comme si on avait tapé + » : le formulaire s'ouvre pré-rempli
+              // avec la recette reçue, en attente de confirmation.
+              setShareDraft(r);
+              navigate("#/new");
+            }}
+            onIgnore={() => navigate("#/")}
           />
         )}
 

@@ -24,16 +24,23 @@ function showAuthError(message: string): void {
  * Démarre l'app. Servie en ligne (glouton.cygma.store), une connexion
  * Keycloak est exigée AVANT le rendu : `login-required` redirige vers la
  * page de connexion Keycloak si personne n'est authentifié.
+ * Exception : un lien de partage `#/s/…` (QR code) reste PUBLIC — on tente
+ * juste `check-sso` : avec une session, l'app est complète (synchro incluse) ;
+ * sans session, l'app se rend quand même en local-first (le visiteur peut
+ * lire la recette reçue, la télécharger en .txt, voire l'enregistrer en local).
  */
 async function start(): Promise<void> {
   if (!isLocalContext()) {
+    const shareHash = location.hash.startsWith("#/s/");
     try {
       const authenticated = await keycloak.init({
-        onLoad: "login-required",
+        onLoad: shareHash ? "check-sso" : "login-required",
+        // Conserve le hash (#/s/…) au retour de la redirection Keycloak.
+        redirectUri: window.location.href,
         pkceMethod: "S256",
         checkLoginIframe: false,
       });
-      if (!authenticated && !keycloak.authenticated) {
+      if (!authenticated && !keycloak.authenticated && !shareHash) {
         await keycloak.login();
         return; // la page navigue vers Keycloak : on ne rend pas l'app
       }

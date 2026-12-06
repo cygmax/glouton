@@ -1,20 +1,15 @@
 
 import Keycloak from 'keycloak-js';
 
+// isLocalContext vit dans lib/context.ts (sans dépendance, testable) et est
+// réexporté ici pour les importateurs historiques.
+export { isLocalContext } from './lib/context.ts';
+
 const keycloak = new Keycloak({
   url: 'https://auth.konf.sh',
   realm: 'cygma',
   clientId: 'glouton',
 });
-
-/**
- * Contexte « local » : dev Vite (localhost) ou fichier unique (file://) —
- * pas de Keycloak, l'app reste ouverte et 100 % hors-ligne (local-first).
- */
-export function isLocalContext(): boolean {
-  if (location.protocol !== 'https:' && location.protocol !== 'http:') return true;
-  return /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-}
 
 /** Déconnexion : met fin à la session SSO Keycloak, puis revient sur l'app. */
 export function logout(): void {

@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ChefHat,
@@ -17,7 +17,7 @@ import { exportJSON } from "../storage.ts";
 import { totalDuration, formatDuration, formatQuantity } from "../lib/format.ts";
 import { scaleQuantity } from "../lib/portions.ts";
 import { stepDuration } from "../lib/timer.ts";
-import { recipeFileName, recipeToText } from "../lib/share.ts";
+import { recipeFileName, recipeToText, shareUrl } from "../lib/share.ts";
 import { QrCode } from "./QrCode.tsx";
 
 const KEY_SERVINGS = "glouton.servings.v1";
@@ -74,6 +74,13 @@ export function RecipeDetail({ recipe, onDelete, onCooked, onDuplicate }: Props)
   const [shareBack, setShareBack] = useState("");
 
   const total = totalDuration(recipe);
+
+  // QR de partage : en hébergé, une URL `…#/s/<payload>` (ouvre Glouton chez le
+  // destinataire, ou la fiche .txt sinon) ; en local (file://, localhost), un
+  // QR en texte brut comme avant — une URL localhost ne servirait à personne.
+  const shared = useMemo(() => shareUrl(recipe), [recipe]);
+  const qrValue = shared ?? recipeToText(recipe, servings);
+  const qrIsUrl = shared !== null;
 
   async function copyToClipboard(text: string, ok: string) {
     try {
@@ -206,11 +213,21 @@ export function RecipeDetail({ recipe, onDelete, onCooked, onDuplicate }: Props)
             </button>
           </div>
           <div className="partage-qr">
-            <QrCode value={recipeToText(recipe, servings)} size={200} />
+            <QrCode value={qrValue} size={200} />
             <p className="partage-aide">
-              Scanne ce QR code avec un téléphone : il contient <strong>le texte complet de la
-              recette</strong> (ingrédients à l'échelle des {servings} personne
-              {servings > 1 ? "s" : ""}, étapes, astuce) — copiable tel quel.
+              {qrIsUrl ? (
+                <>
+                  Scanne ce QR code avec un téléphone : il ouvre <strong>Glouton</strong> et propose
+                  d'<strong>enregistrer la recette</strong> dans le carnet du destinataire. Sans
+                  Glouton, la page ouverte permet de <strong>télécharger la fiche en .txt</strong>.
+                </>
+              ) : (
+                <>
+                  Scanne ce QR code avec un téléphone : il contient <strong>le texte complet de la
+                  recette</strong> (ingrédients à l'échelle des {servings} personne
+                  {servings > 1 ? "s" : ""}, étapes, astuce) — copiable tel quel.
+                </>
+              )}
             </p>
           </div>
           <p className="partage-aide">
